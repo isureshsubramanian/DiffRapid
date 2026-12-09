@@ -75,6 +75,7 @@ internal sealed class SelectFilesDialog : DialogWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         for (var i = 0; i < 5; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -245,6 +246,31 @@ internal sealed class SelectFilesDialog : DialogWindow
         Grid.SetRow(browse, row);
         Grid.SetColumn(browse, 2);
         grid.Children.Add(browse);
+
+        // The folder picker cannot show files, so a folder comparison also offers a picker for an archive.
+        if (Folders)
+        {
+            var archive = DialogButton("Archive…", (_, _) =>
+            {
+                var current = Normalize(box.Text);
+                var start = Directory.Exists(current) ? current : SafeDirectory(current);
+                var dialog = new OpenFileDialog
+                {
+                    Title = browseTitle,
+                    CheckFileExists = true,
+                    Filter = "Archives (*.zip;*.nupkg;*.vsix;*.jar;*.war)|*.zip;*.nupkg;*.vsix;*.jar;*.war|All files (*.*)|*.*",
+                    InitialDirectory = start ?? string.Empty,
+                };
+                if (dialog.ShowDialog(this) == true)
+                {
+                    box.Text = dialog.FileName;
+                }
+            });
+            archive.Margin = new Thickness(6, 0, 0, 8);
+            Grid.SetRow(archive, row);
+            Grid.SetColumn(archive, 3);
+            grid.Children.Add(archive);
+        }
     }
 
     private string? BrowseForFile(string title, string? start, string current)
