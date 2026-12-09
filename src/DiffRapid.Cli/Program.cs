@@ -74,6 +74,10 @@ internal static partial class Program
                          Compares CSV/TSV/delimited files by row and cell; columns are header names or numbers from 1.
           diffrapid hex <left> <right> [--resync] [--bytes-per-line 8|16|32] [--context <n>] [--summary]
                          Binary compare shown as hex; --resync finds insertions and deletions (up to 64 MB).
+          diffrapid snapshot create <folder> -o <file> [--include <glob>] [--exclude <glob>] [--filter-file <path>] [--no-recurse]
+          diffrapid snapshot compare <snapshot> <folder> [--quick] [--json] [--include ...] [--exclude ...]
+                         Saves a manifest (path, size, time, xxHash64) of a folder and later compares the folder with it;
+                         --quick trusts equal size and time instead of reading the file. Exit 1 when the folder changed.
           diffrapid resolve <file> [-o <file>] [--structural]
                          Resolves identical, whitespace-only and different-line conflicts; exit 1 if any remain.
                          --structural (C# files with diff3 markers) also merges members and usings added or edited by both sides.
@@ -170,6 +174,7 @@ internal static partial class Program
                 "hex" => RunHex(parsed, Console.Out),
                 "image" => RunImage(parsed),
                 "resolve" => RunResolve(parsed),
+                "snapshot" => RunSnapshot(parsed, cancellationToken),
                 "api" => RunApi(parsed),
                 "plugins" => RunPlugins(parsed),
                 "struct" => RunStructured(parsed),
