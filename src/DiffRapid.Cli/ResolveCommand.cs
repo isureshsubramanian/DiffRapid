@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using DiffRapid.Core.Merge;
 using DiffRapid.Core.Text;
+using DiffRapid.Semantic;
 
 namespace DiffRapid.Cli;
 
@@ -21,7 +22,18 @@ internal static partial class Program
             throw new UsageException($"'{path}' looks like a binary file.");
         }
 
-        var resolution = ConflictResolver.ResolveConflictText(decoded.Text);
+        IStructuralConflictResolver? structural = null;
+        if (args.Has("structural"))
+        {
+            if (!string.Equals(Path.GetExtension(path), ".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UsageException("--structural works on C# (.cs) files only.");
+            }
+
+            structural = new CSharpConflictResolver();
+        }
+
+        var resolution = ConflictResolver.ResolveConflictText(decoded.Text, structural);
         if (args.Value("output") is { } output)
         {
             WriteInOriginalEncoding(output, resolution.Text, decoded);
@@ -48,6 +60,7 @@ internal static partial class Program
             SimpleResolutionKind.SameChange => "both sides made the same change",
             SimpleResolutionKind.LeftWhitespaceOnly => "left changed only whitespace",
             SimpleResolutionKind.RightWhitespaceOnly => "right changed only whitespace",
+            SimpleResolutionKind.Structural => "the sides changed different members",
             _ => "the sides changed different lines",
         };
     }

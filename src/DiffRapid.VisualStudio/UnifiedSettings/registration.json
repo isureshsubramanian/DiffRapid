@@ -115,6 +115,13 @@
       "default": [],
       "order": 9
     },
+    "diffRapid.fileComparison.wordWrap": {
+      "type": "boolean",
+      "title": "Wrap long lines",
+      "description": "New file comparisons wrap long lines instead of scrolling sideways. Lines beside each other stay aligned. Each comparison has a Wrap button to change this for that comparison only.",
+      "default": false,
+      "order": 10
+    },
     "diffRapid.folderComparison.compareBy": {
       "type": "string",
       "title": "Compare by",

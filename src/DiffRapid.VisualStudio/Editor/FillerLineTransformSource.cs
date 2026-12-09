@@ -53,11 +53,55 @@ internal sealed class FillerLineTransformSource : ILineTransformSource
             bottom = state.FillerBefore[state.LineCount] * height;
         }
 
+        if (state.Wrap is { } wrap)
+        {
+            (top, bottom) = AddWrapSpace(state, wrap, line, lineNumber, height, top, bottom);
+        }
+
         if (top == 0 && bottom == 0)
         {
             return transform;
         }
 
         return new LineTransform(transform.TopSpace + top, transform.BottomSpace + bottom, transform.VerticalScale, transform.Right);
+    }
+
+    // With word wrap on, an aligned row is as tall as its taller side. This side's filler rows grow to the height
+    // of the text beside them, and a line that wrapped less than the text beside it gets the difference below it.
+    private static (double Top, double Bottom) AddWrapSpace(
+        DiffPaneState state, WrapAlignment wrap, ITextViewLine line, int lineNumber, double height, double top, double bottom)
+    {
+        if (state.LineCount == 0 || lineNumber >= state.LineCount)
+        {
+            return (top, bottom);
+        }
+
+        if (line.IsFirstTextViewLineForSnapshotLine)
+        {
+            for (var row = state.BlockTopRow(lineNumber); row < state.RowOfLine[lineNumber]; row++)
+            {
+                top += (wrap.Effective(row) - 1) * height;
+            }
+        }
+
+        if (line.IsLastTextViewLineForSnapshotLine)
+        {
+            var row = state.RowOfLine[lineNumber];
+            var own = wrap.Measured(state.IsLeft, row);
+            if (own > 0)
+            {
+                bottom += (wrap.Effective(row) - own) * height;
+            }
+
+            if (lineNumber == state.LineCount - 1)
+            {
+                for (var after = row + 1; after <= row + state.FillerBefore[state.LineCount]; after++)
+                {
+                    bottom += (wrap.Effective(after) - 1) * height;
+                }
+            }
+        }
+
+        return (top, bottom);
     }
 }

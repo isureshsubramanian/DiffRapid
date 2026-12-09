@@ -138,7 +138,8 @@ public sealed class DiffRapidPackage : AsyncPackage
                 {
                     left = await Task.Run(() => AsComparableText(leftPath, leftApi));
                     right = await Task.Run(() => AsComparableText(rightPath, rightApi));
-                    var control = await TextDiffControl.CreateAsync(this, left, right, (await DiffRapidSettings.ReadAsync(this)).Compare);
+                    var settings = await DiffRapidSettings.ReadAsync(this);
+                    var control = await TextDiffControl.CreateAsync(this, left, right, settings.Compare, settings.WordWrap);
                     control.LeftLabel = SourceLabel(leftPath, left);
                     control.RightLabel = SourceLabel(rightPath, right);
                     control.MarkExtracted(left: control.LeftLabel is not null, right: control.RightLabel is not null);
@@ -185,7 +186,8 @@ public sealed class DiffRapidPackage : AsyncPackage
             "Loading the comparison",
             async () =>
             {
-                var control = await TextDiffControl.CreateAsync(this, left.Path, right.Path, (await DiffRapidSettings.ReadAsync(this)).Compare);
+                var settings = await DiffRapidSettings.ReadAsync(this);
+                var control = await TextDiffControl.CreateAsync(this, left.Path, right.Path, settings.Compare, settings.WordWrap);
                 control.LeftLabel = SourceLabel(leftPath, left.Path);
                 control.RightLabel = SourceLabel(rightPath, right.Path);
                 control.MarkExtracted(left: true, right: true);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -12,11 +13,22 @@ internal static partial class Program
 {
     private static int RunDirectory(ParsedArgs args)
     {
-        if (args.Positionals.Count != 2)
+        var leftRevision = args.Value("left-rev");
+        var rightRevision = args.Value("right-rev");
+        IReadOnlyList<string> paths = args.Positionals;
+        if (paths.Count == 1 && (leftRevision is null) != (rightRevision is null))
         {
-            throw new UsageException("dir needs two directories.");
+            // One folder and one revision: the revision is compared with the folder as it is now.
+            paths = new[] { paths[0], paths[0] };
         }
 
+        if (paths.Count != 2)
+        {
+            throw new UsageException("dir needs two directories or archives (or one folder with --left-rev or --right-rev).");
+        }
+
+        using var leftFolder = OpenFolderSide(paths[0], leftRevision);
+        using var rightFolder = OpenFolderSide(paths[1], rightRevision);
         var method = FolderMethod(args);
         var only = args.Value("only")?.ToLowerInvariant() ?? "all";
         if (only is not ("all" or "different" or "left" or "right"))
@@ -50,7 +62,12 @@ internal static partial class Program
             DetectRenames = args.Has("renames") || args.Has("similarity"),
             RenameSimilarityThreshold = Similarity(args),
         };
-        var result = FolderComparer.Compare(args.Positionals[0], args.Positionals[1], compareOptions);
+        var result = FolderComparer.Compare(leftFolder.Path, rightFolder.Path, compareOptions) with
+        {
+            // Show the archive or revision, not the temporary folder it was unpacked into.
+            LeftRoot = leftFolder.IsTemporary ? leftFolder.Label : Path.GetFullPath(leftFolder.Path),
+            RightRoot = rightFolder.IsTemporary ? rightFolder.Label : Path.GetFullPath(rightFolder.Path),
+        };
         if (args.Has("json"))
         {
             WriteFolderJson(result);
@@ -105,8 +122,8 @@ internal static partial class Program
         {
             var options = new FolderReportOptions
             {
-                LeftRoot = args.Positionals[0],
-                RightRoot = args.Positionals[1],
+                LeftRoot = leftFolder.Label,
+                RightRoot = rightFolder.Label,
                 GeneratedAt = DateTimeOffset.UtcNow,
                 MethodLabel = method.ToString(),
                 IncludeIdentical = args.Has("include-identical"),
@@ -127,6 +144,22 @@ internal static partial class Program
 
         return result.Root.Status == FolderCompareStatus.Error ? ExitError :
             result.Root.Status is FolderCompareStatus.Identical or FolderCompareStatus.Skipped ? ExitSame : ExitDifferent;
+    }
+
+    // A folder, an archive file, or the folder as it was at a Git revision.
+    private static StagedFolder OpenFolderSide(string path, string? revision)
+    {
+        try
+        {
+            return revision is not null
+                ? FolderStaging.OpenRevisionAsync(path, revision).GetAwaiter().GetResult()
+                : FolderStaging.Open(path);
+        }
+        catch (Exception ex) when (ex is System.IO.DirectoryNotFoundException or System.IO.InvalidDataException
+            or DiffRapid.Core.Git.GitException)
+        {
+            throw new UsageException(ex.Message);
+        }
     }
 
     private static FolderCompareMethod FolderMethod(ParsedArgs args) =>

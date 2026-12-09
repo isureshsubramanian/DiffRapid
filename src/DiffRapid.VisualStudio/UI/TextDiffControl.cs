@@ -78,17 +78,23 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private bool _syncingScroll;
     private bool _disposed;
 
+    // Word wrap: the shared row heights that keep wrapped lines aligned, and whether a relayout is already queued.
+    private bool _wordWrap;
+    private WrapAlignment? _wrap;
+    private bool _wrapRelayoutQueued;
+
     // The tab "Compare structure" opened, the canonical text it shows, and whether it is still being opened.
     private IVsWindowFrame? _structureFrame;
     private string? _structureKey;
     private bool _structureOpening;
 
-    private TextDiffControl(AsyncPackage package, Pane left, Pane right, CompareOptions options)
+    private TextDiffControl(AsyncPackage package, Pane left, Pane right, CompareOptions options, bool wordWrap)
     {
         _package = package;
         _left = left;
         _right = right;
         _options = options;
+        _wordWrap = wordWrap;
 
         // The Whitespace toggle switches between exact compare and the configured ignore mode.
         _whitespaceWhenIgnored = options.Whitespace == WhitespaceMode.Compare ? WhitespaceMode.IgnoreChange : options.Whitespace;
@@ -132,8 +138,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _right.DirtyStateChanged += (_, _) => _rightHeader.SetDirty(_right.IsDirty);
         _leftHeader.SetDirty(_left.IsDirty);
         _rightHeader.SetDirty(_right.IsDirty);
-        _left.View.LayoutChanged += (_, _) => SyncScroll(_left, _right);
-        _right.View.LayoutChanged += (_, _) => SyncScroll(_right, _left);
+        _left.View.LayoutChanged += (_, _) => OnPaneLayoutChanged(_left, _right);
+        _right.View.LayoutChanged += (_, _) => OnPaneLayoutChanged(_right, _left);
         _overview.RowRequested += (_, row) => ScrollToRow(row);
         _left.View.Caret.PositionChanged += (_, e) => SelectDifferenceAt(_left, e.NewPosition.BufferPosition);
         _right.View.Caret.PositionChanged += (_, e) => SelectDifferenceAt(_right, e.NewPosition.BufferPosition);
@@ -168,7 +174,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
     }
 
-    public static async Task<TextDiffControl> CreateAsync(AsyncPackage package, string leftPath, string rightPath, CompareOptions options)
+    public static async Task<TextDiffControl> CreateAsync(AsyncPackage package, string leftPath, string rightPath, CompareOptions options, bool wordWrap = false)
     {
         await package.JoinableTaskFactory.SwitchToMainThreadAsync();
         Diagnostics.Step("Reading " + System.IO.Path.GetFileName(leftPath), () => EnsureText(leftPath));
@@ -185,7 +191,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         var left = Pane.Open(leftPath, invisibleEditors, adapters, editorFactory, services);
         var right = Pane.Open(rightPath, invisibleEditors, adapters, editorFactory, services);
-        var control = Diagnostics.Step("Building the comparison view", () => new TextDiffControl(package, left, right, options));
+        var control = Diagnostics.Step("Building the comparison view", () => new TextDiffControl(package, left, right, options, wordWrap));
+        control.ApplyWordWrapStyle();
         control.StartCompare();
         return control;
     }
@@ -268,6 +275,10 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
                 StartCompare();
             },
             _greyUnimportant));
+        settings.Children.Add(DiffTheme.Separator());
+
+        settings.Children.Add(DiffTheme.Caption("VIEW"));
+        settings.Children.Add(DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; lines beside each other stay aligned", SetWordWrap, _wordWrap));
         settings.Children.Add(DiffTheme.Separator());
 
         settings.Children.Add(DiffTheme.Caption("ALGORITHM"));
@@ -436,6 +447,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         // Keep the position across re-compares; after a copy the same index is the next difference.
         _currentDifference = Math.Min(_currentDifference, model.HunkRows.Count - 1);
+        _wrap = _wordWrap ? new WrapAlignment(model.Rows.Count) : null;
+        model.Left.Wrap = _wrap;
+        model.Right.Wrap = _wrap;
         DiffPaneState.Set(_left.View, model.Left);
         DiffPaneState.Set(_right.View, model.Right);
         Relayout(_left.View);
@@ -998,6 +1012,125 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         view.DisplayTextLineContainingBufferPosition(first.Start, first.Top - view.ViewportTop, ViewRelativePosition.Top);
     }
 
+    private void OnPaneLayoutChanged(Pane pane, Pane other)
+    {
+        if (MeasureWrap(pane))
+        {
+            QueueWrapRelayout();
+        }
+
+        SyncScroll(pane, other);
+    }
+
+    // The top of the pane's viewport, counted from the top of the aligned rows: in rows without word wrap, in
+    // line heights with it. The line is found through its first visual line, so a wrapped line is not mistaken
+    // for one that starts higher up.
+    private static double TopPosition(Pane pane, DiffPaneState state)
+    {
+        var height = pane.View.LineHeight;
+        var first = pane.View.TextViewLines.FirstVisibleLine;
+        var line = Math.Min(first.Start.GetContainingLine().LineNumber, state.LineCount - 1);
+        if (state.Wrap is not { } wrap)
+        {
+            return state.BlockTopRow(line) + ((pane.View.ViewportTop - first.Top) / height);
+        }
+
+        var snapshot = pane.View.TextSnapshot;
+        var lineStart = snapshot.GetLineFromLineNumber(Math.Min(line, snapshot.LineCount - 1)).Start;
+        var lineFirst = pane.View.TextViewLines.GetTextViewLineContainingBufferPosition(lineStart) ?? first;
+        return wrap.RowStart(state.BlockTopRow(line)) + ((pane.View.ViewportTop - lineFirst.Top) / height);
+    }
+
+    // Records how many visual lines each fully laid out source line took; true when a measurement changed.
+    private bool MeasureWrap(Pane pane)
+    {
+        var state = DiffPaneState.Get(pane.View);
+        if (state?.Wrap is not { } wrap || pane.View.TextViewLines is null)
+        {
+            return false;
+        }
+
+        var changed = false;
+        var count = 0;
+        var sawFirst = false;
+        foreach (var visualLine in pane.View.TextViewLines)
+        {
+            if (visualLine.IsFirstTextViewLineForSnapshotLine)
+            {
+                count = 0;
+                sawFirst = true;
+            }
+
+            count++;
+            if (!visualLine.IsLastTextViewLineForSnapshotLine)
+            {
+                continue;
+            }
+
+            var lineNumber = visualLine.Start.GetContainingLine().LineNumber;
+            if (sawFirst && lineNumber < state.LineCount)
+            {
+                changed |= wrap.Record(state.IsLeft, state.RowOfLine[lineNumber], count);
+            }
+
+            sawFirst = false;
+        }
+
+        return changed;
+    }
+
+    // A layout cannot be started from inside a layout, so the follow-up waits for the dispatcher.
+    private void QueueWrapRelayout()
+    {
+        if (_wrapRelayoutQueued || _disposed)
+        {
+            return;
+        }
+
+        _wrapRelayoutQueued = true;
+        _package.JoinableTaskFactory.RunAsync(async () =>
+        {
+            await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            await Task.Yield();
+            _wrapRelayoutQueued = false;
+            if (_disposed)
+            {
+                return;
+            }
+
+            Relayout(_left.View);
+            Relayout(_right.View);
+        }).FileAndForget("DiffRapid/WrapRelayout");
+    }
+
+    private void ApplyWordWrapStyle()
+    {
+        var style = _wordWrap ? WordWrapStyles.WordWrap : WordWrapStyles.None;
+        _left.View.Options.SetOptionValue(DefaultTextViewOptions.WordWrapStyleId, style);
+        _right.View.Options.SetOptionValue(DefaultTextViewOptions.WordWrapStyleId, style);
+    }
+
+    private void SetWordWrap(bool wrap)
+    {
+        if (_wordWrap == wrap)
+        {
+            return;
+        }
+
+        _wordWrap = wrap;
+        ApplyWordWrapStyle();
+        if (_model is { } model)
+        {
+            _wrap = wrap ? new WrapAlignment(model.Rows.Count) : null;
+            model.Left.Wrap = _wrap;
+            model.Right.Wrap = _wrap;
+        }
+
+        Relayout(_left.View);
+        Relayout(_right.View);
+        SyncScroll(_left, _right);
+    }
+
     private void SyncScroll(Pane source, Pane target)
     {
         if (_syncingScroll || _model is null || source.View.InLayout || target.View.InLayout
@@ -1017,22 +1150,24 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         try
         {
             var height = source.View.LineHeight;
-            var first = source.View.TextViewLines.FirstVisibleLine;
-            var line = Math.Min(first.Start.GetContainingLine().LineNumber, sourceState.LineCount - 1);
-            var topRow = sourceState.BlockTopRow(line) + ((source.View.ViewportTop - first.Top) / height);
 
-            var targetLine = targetState.LineAtOrAfterRow((int)Math.Floor(topRow));
-            var offset = (targetState.BlockTopRow(targetLine) - topRow) * height;
+            // Without wrapping, a row is one line high. With it, rows differ in height, so the position is measured
+            // in line heights from the top and turned into a row on each side.
+            var topRow = TopPosition(source, sourceState);
+            var rowIndex = sourceState.Wrap is { } wrap ? wrap.RowAt(topRow) : (int)Math.Floor(topRow);
+            var targetLine = targetState.LineAtOrAfterRow(rowIndex);
+            var targetBlockTop = targetState.Wrap is { } targetWrap
+                ? targetWrap.RowStart(targetState.BlockTopRow(targetLine))
+                : targetState.BlockTopRow(targetLine);
+            var offset = (targetBlockTop - topRow) * height;
             var snapshotLine = target.View.TextSnapshot.GetLineFromLineNumber(Math.Min(targetLine, target.View.TextSnapshot.LineCount - 1));
             target.View.DisplayTextLineContainingBufferPosition(snapshotLine.Start, offset, ViewRelativePosition.Top);
             target.View.ViewportLeft = source.View.ViewportLeft;
 
             var leftPane = source == _left ? source : target;
             var leftState = DiffPaneState.Get(leftPane.View)!;
-            var leftFirst = leftPane.View.TextViewLines.FirstVisibleLine;
-            var leftLine = Math.Min(leftFirst.Start.GetContainingLine().LineNumber, leftState.LineCount - 1);
-            var leftTopRow = leftState.BlockTopRow(leftLine) + ((leftPane.View.ViewportTop - leftFirst.Top) / height);
-            _overview.SetViewport(leftTopRow, leftPane.View.ViewportHeight / height);
+            var leftTop = TopPosition(leftPane, leftState);
+            _overview.SetViewport(leftState.Wrap is { } leftWrap ? leftWrap.ToRow(leftTop) : leftTop, leftPane.View.ViewportHeight / height);
         }
         finally
         {

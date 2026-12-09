@@ -659,7 +659,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         {
             _verdict.Text = changes == 1 ? "1 difference" : $"{changes:N0} differences";
             _verdict.ClearValue(TextBlock.ForegroundProperty);
-            _position.Text = "Double-click a file to compare it  ·  select items to copy or delete them  ·  F5 compares again";
+            _position.Text = "Double-click a file to compare it  ·  select items to copy or delete them  ·  F8 / Shift+F8 next / previous changed file  ·  F5 compares again";
         }
 
         if (_afterScanMessage is not null)
@@ -861,6 +861,14 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 CopySelection(toRight: false);
                 e.Handled = true;
                 break;
+            case Key.F8 when Keyboard.Modifiers == ModifierKeys.None:
+                SelectChangedFile(+1);
+                e.Handled = true;
+                break;
+            case Key.F8 when Keyboard.Modifiers == ModifierKeys.Shift:
+                SelectChangedFile(-1);
+                e.Handled = true;
+                break;
             case Key.Delete when Keyboard.Modifiers == ModifierKeys.None:
                 DeleteSelection();
                 e.Handled = true;
@@ -884,6 +892,23 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 e.Handled = true;
                 break;
         }
+    }
+
+    // F8 and Shift+F8 step through the listed files that differ, wrapping at the ends. Files inside a collapsed
+    // folder are not listed, so they are skipped until the folder is expanded.
+    private void SelectChangedFile(int direction)
+    {
+        var items = _rows.Select(r => r.Item).ToList();
+        var next = FolderChangeNavigator.Find(items, _list.SelectedIndex, direction);
+        if (next < 0)
+        {
+            return;
+        }
+
+        var row = _rows[next];
+        _list.SelectedItem = row;
+        _list.ScrollIntoView(row);
+        (_list.ItemContainerGenerator.ContainerFromItem(row) as ListViewItem)?.Focus();
     }
 
     // Folders toggle; files open in a comparison (or on their own when only one side has them).

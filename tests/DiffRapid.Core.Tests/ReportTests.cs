@@ -176,7 +176,7 @@ public sealed class ReportTests : IDisposable
         Assert.Equal("removed", hunks[1].GetProperty("kind").GetString());
         Assert.Equal(JsonValueKind.Array, root.GetProperty("moves").ValueKind);
         Assert.Equal(
-            ["version", "kind", "left", "right", "identical", "differenceCount", "lines", "hunks", "moves"],
+            ["version", "kind", "left", "right", "identical", "differenceCount", "lines", "hunks", "moves", "refactorings"],
             root.EnumerateObject().Select(p => p.Name));
     }
 

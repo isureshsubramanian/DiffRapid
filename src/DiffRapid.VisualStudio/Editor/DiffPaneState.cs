@@ -57,6 +57,9 @@ internal sealed class DiffPaneState
     /// <summary>Aligned row index of each line.</summary>
     public int[] RowOfLine { get; }
 
+    /// <summary>Set while the panes wrap long lines; null otherwise, which keeps the one-row-per-line layout.</summary>
+    public WrapAlignment? Wrap { get; set; }
+
     public PaneLineKind[] LineKind { get; }
 
     public IReadOnlyList<TextSpan>?[] Inline { get; }

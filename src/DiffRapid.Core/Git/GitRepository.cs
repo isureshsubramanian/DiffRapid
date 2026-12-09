@@ -215,6 +215,51 @@ public sealed class GitRepository : IVersionControl
         return result;
     }
 
+    /// <summary>
+    /// Exports a folder as it was at <paramref name="revision"/> to a zip archive (git archive); entry names are relative
+    /// to the folder. Attributes such as export-ignore apply. Returns null when the folder does not exist at that revision.
+    /// </summary>
+    /// <exception cref="GitException">The revision is unknown or git failed.</exception>
+    public async Task<byte[]?> ArchiveFolderAsync(string revision, string folderPath, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(revision) || revision.StartsWith("-", StringComparison.Ordinal) || revision == ":0")
+        {
+            throw new ArgumentException("A commit revision is required.", nameof(revision));
+        }
+
+        var full = Path.GetFullPath(folderPath);
+        var relative = string.Equals(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), PathContainment.Comparison)
+            ? string.Empty
+            : RelativePath(full);
+
+        var check = await Run(cancellationToken, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").ConfigureAwait(false);
+        if (check.ExitCode != 0)
+        {
+            throw new GitException(check.Error);
+        }
+
+        var commit = check.Text.Trim();
+        var treeish = relative.Length == 0 ? commit : commit + ":" + relative;
+        if (relative.Length > 0)
+        {
+            // cat-file -e tells a missing folder apart from other failures.
+            var exists = await Run(cancellationToken, "cat-file", "-e", treeish).ConfigureAwait(false);
+            if (exists.ExitCode != 0)
+            {
+                return null;
+            }
+        }
+
+        var archive = await Run(cancellationToken, "archive", "--format=zip", treeish).ConfigureAwait(false);
+        if (archive.ExitCode != 0)
+        {
+            throw new GitException(archive.Error);
+        }
+
+        return archive.Output;
+    }
+
     /// <summary>Reads raw revision bytes, or null for an absent file; :0 reads the index.</summary>
     public async Task<byte[]?> ReadFileAsync(string revision, string repoRelativePath, CancellationToken cancellationToken)
     {

@@ -615,7 +615,10 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     // Settles only what is safe; the rest keep their markers and the position line says how many remain.
     private void AutoResolve()
     {
-        var resolved = ConflictResolver.ResolveSimple(_layout.Session);
+        // C# files also get the member-level resolver, which settles conflicts that line rules cannot.
+        IStructuralConflictResolver? structural = string.Equals(Path.GetExtension(_resultPath), ".cs", StringComparison.OrdinalIgnoreCase)
+            ? new DiffRapid.Semantic.CSharpConflictResolver() : null;
+        var resolved = ConflictResolver.ResolveSimple(_layout.Session, structural);
         if (resolved.Count > 0)
         {
             ReplaceChunks(resolved.Select(r => r.Chunk));

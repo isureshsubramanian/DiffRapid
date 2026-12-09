@@ -81,8 +81,15 @@ internal static class ComparisonTools
             lines = new { changed = stats.Changed, added = stats.Added, removed = stats.Removed },
             hunks,
             moves = result.MovedBlocks.Take(MaxEntries).Select(move => new { leftLine = move.LeftStart + 1, rightLine = move.RightStart + 1, lineCount = move.LineCount }).ToArray(),
+            refactorings = result.Refactorings.Groups.Take(MaxEntries).Select(group => new
+            {
+                kind = group.Kind == RefactoringKind.Rename ? "rename" : "move",
+                summary = group.Summary,
+                lineCount = group.LineCount,
+            }).ToArray(),
             unifiedText = unified.Text,
-            truncated = budget.Truncated || unified.Truncated || hunks.Count < result.Hunks.Count || result.MovedBlocks.Count > MaxEntries,
+            truncated = budget.Truncated || unified.Truncated || hunks.Count < result.Hunks.Count || result.MovedBlocks.Count > MaxEntries
+                || result.Refactorings.Groups.Count > MaxEntries,
         };
     }
 

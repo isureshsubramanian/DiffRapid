@@ -33,7 +33,9 @@ namespace DiffRapid.Core.Output;
 ///       "leftLine": 3, "leftCount": 1, "rightLine": 3, "rightCount": 2,
 ///       "left": ["old text"], "right": ["new text", "more"] }
 ///   ],
-///   "moves": [ { "leftLine": 7, "rightLine": 2, "lineCount": 3 } ]
+///   "moves": [ { "leftLine": 7, "rightLine": 2, "lineCount": 3 } ],
+///   "refactorings": [                            // renames repeated on several lines, and moves
+///     { "kind": "rename", "summary": "Renamed 'a' to 'b' (3 lines)", "lineCount": 3, "hunks": [0, 2, 5] } ]
 /// }
 /// </code>
 /// <para>Folder comparison (<c>"kind": "folder"</c>):</para>
@@ -111,6 +113,24 @@ public static class JsonReportWriter
             json.WriteNumber("leftLine", move.LeftStart + 1);
             json.WriteNumber("rightLine", move.RightStart + 1);
             json.WriteNumber("lineCount", move.LineCount);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteStartArray("refactorings");
+        foreach (var group in result.Refactorings.Groups)
+        {
+            json.WriteStartObject();
+            json.WriteString("kind", group.Kind == RefactoringKind.Rename ? "rename" : "move");
+            json.WriteString("summary", group.Summary);
+            json.WriteNumber("lineCount", group.LineCount);
+            json.WriteStartArray("hunks");
+            foreach (var index in group.Hunks)
+            {
+                json.WriteNumberValue(index);
+            }
+
+            json.WriteEndArray();
             json.WriteEndObject();
         }
 

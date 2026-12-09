@@ -51,6 +51,21 @@ internal static partial class Program
             stdout.Flush();
         }
 
+        if (args.Has("refactorings"))
+        {
+            // On stderr, so stdout stays a unified diff that patch tools can read.
+            var report = result.Refactorings;
+            foreach (var group in report.Groups)
+            {
+                Console.Error.WriteLine(TerminalText.Escape(group.Summary));
+            }
+
+            if (report.MechanicalHunks.Count > 0)
+            {
+                Console.Error.WriteLine($"{report.MechanicalHunks.Count} of {result.DifferenceCount} difference(s) are only renames.");
+            }
+        }
+
         return result.AreEqual ? ExitSame : ExitDifferent;
     }
 

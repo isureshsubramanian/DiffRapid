@@ -32,6 +32,9 @@ internal static partial class Program
           diffrapid apply <patchfile> [--dir <root>] [--reverse] [--fuzz <0..2>]
                           [--dry-run] [--ignore-whitespace]
           diffrapid dir <left> <right> [--method full|quick|binary|date|date-size|size|existence|hash]
+                         [--left-rev <rev>] [--right-rev <rev>]  read that side from Git at a revision
+                         Either side may be a .zip, .nupkg, .vsix, .jar or .war file; it is unpacked to a temporary folder.
+                         With one folder and one --left-rev or --right-rev, the revision is compared with the folder now.
                          [--no-recurse] [--include <glob>] [--exclude <glob>] [--json]
                          [--only different|left|right|all]
                          [--filter-file <path>]  apply .flt file and folder rules
@@ -47,6 +50,7 @@ internal static partial class Program
                          .docx, .xlsx and .pptx files are compared as their text.
           diffrapid diff  <left> <right> --report html|md|json [-o <file>]   report instead of the unified diff
           diffrapid diff <file> --rev <revision> [options]
+                         --refactorings  also list renames and moves on stderr (the JSON report always includes them)
           diffrapid log <file> [-n <count>]
                          Git: HEAD, HEAD~1, :0; TFVC: C123, T, W.
           diffrapid history list <file> [--store <dir>]
@@ -70,8 +74,9 @@ internal static partial class Program
                          Compares CSV/TSV/delimited files by row and cell; columns are header names or numbers from 1.
           diffrapid hex <left> <right> [--resync] [--bytes-per-line 8|16|32] [--context <n>] [--summary]
                          Binary compare shown as hex; --resync finds insertions and deletions (up to 64 MB).
-          diffrapid resolve <file> [-o <file>]
+          diffrapid resolve <file> [-o <file>] [--structural]
                          Resolves identical, whitespace-only and different-line conflicts; exit 1 if any remain.
+                         --structural (C# files with diff3 markers) also merges members and usings added or edited by both sides.
           diffrapid struct <left> <right> [--format auto|xml|json|yaml|msbuild|resx] [--array-key <name>]
                          [--ordered]  compare by keys; --ordered also reports moved entries
                          List items are matched by id, name or key when each has a unique one; --array-key names another.
