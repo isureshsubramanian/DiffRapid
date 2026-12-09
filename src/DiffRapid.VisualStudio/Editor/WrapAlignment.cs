@@ -3,51 +3,74 @@ using System;
 namespace DiffRapid.VisualStudio.Editor;
 
 /// <summary>
-/// Keeps two word-wrapped panes aligned. Each aligned row is as tall as the taller of its two sides, counted in
-/// visual (wrapped) lines. A pane reports how many visual lines each of its source lines took once the editor has
-/// laid them out; the line transform then adds the missing height to the shorter side (a filler row is one line
-/// tall until the other side's text beside it wraps). Rows not laid out yet count as one line, and every change of
-/// a measurement leads to one more layout, after which the numbers stay put.
+/// Keeps word-wrapped panes aligned (two for a file comparison, three source panes in a merge). Each aligned row is
+/// as tall as the tallest of its sides, counted in visual (wrapped) lines. A pane reports how many visual lines each
+/// of its source lines took once the editor has laid them out; the line transform then adds the missing height to the
+/// shorter sides (a filler row is one line tall until the text beside it wraps). Rows not laid out yet count as one
+/// line, and every change of a measurement leads to one more layout, after which the numbers stay put.
 /// </summary>
 internal sealed class WrapAlignment
 {
-    private readonly int[] _left;
-    private readonly int[] _right;
+    private readonly int[][] _sides;
+    private readonly int _rows;
     private int[]? _prefix;
 
-    public WrapAlignment(int rows)
+    public WrapAlignment(int rows, int sides = 2)
     {
-        _left = new int[rows];
-        _right = new int[rows];
+        _rows = rows;
+        _sides = new int[sides][];
+        for (var i = 0; i < sides; i++)
+        {
+            _sides[i] = new int[rows];
+        }
     }
 
-    public int Rows => _left.Length;
+    public int Rows => _rows;
 
     /// <summary>Visual lines the pane's text on <paramref name="row"/> took, or 0 when it has not been measured.</summary>
-    public int Measured(bool isLeft, int row) => row < 0 || row >= Rows ? 0 : (isLeft ? _left : _right)[row];
+    public int Measured(int side, int row) => row < 0 || row >= Rows ? 0 : _sides[side][row];
 
-    /// <summary>Visual lines of the aligned row: the taller side, at least one.</summary>
-    public int Effective(int row) =>
-        row < 0 || row >= Rows ? 1 : Math.Max(1, Math.Max(_left[row], _right[row]));
+    /// <summary>Two-pane form: the left pane is side 0, the right side 1.</summary>
+    public int Measured(bool isLeft, int row) => Measured(isLeft ? 0 : 1, row);
+
+    /// <summary>Visual lines of the aligned row: the tallest side, at least one.</summary>
+    public int Effective(int row)
+    {
+        if (row < 0 || row >= Rows)
+        {
+            return 1;
+        }
+
+        var tallest = 1;
+        foreach (var side in _sides)
+        {
+            tallest = Math.Max(tallest, side[row]);
+        }
+
+        return tallest;
+    }
 
     /// <summary>Records a measurement; true when it differs from the last one.</summary>
-    public bool Record(bool isLeft, int row, int visualLines)
+    public bool Record(int side, int row, int visualLines)
     {
         if (row < 0 || row >= Rows)
         {
             return false;
         }
 
-        var side = isLeft ? _left : _right;
-        if (side[row] == visualLines)
+        var values = _sides[side];
+        if (values[row] == visualLines)
         {
             return false;
         }
 
-        side[row] = visualLines;
+        values[row] = visualLines;
         _prefix = null;
         return true;
     }
+
+    /// <summary>Two-pane form of <see cref="Record(int,int,int)"/>.</summary>
+    public bool Record(bool isLeft, int row, int visualLines) => Record(isLeft ? 0 : 1, row, visualLines);
 
     /// <summary>Visual lines above <paramref name="row"/>: where the row starts, in line heights.</summary>
     public int RowStart(int row)

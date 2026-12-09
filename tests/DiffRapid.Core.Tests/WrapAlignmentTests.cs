@@ -68,3 +68,19 @@ public class WrapAlignmentTests
         Assert.Equal(1, wrap.Effective(0));
     }
 }
+
+public class WrapAlignmentThreeSideTests
+{
+    [Fact]
+    public void A_row_is_as_tall_as_the_tallest_of_three_sides()
+    {
+        var wrap = new WrapAlignment(2, sides: 3);
+        Assert.True(wrap.Record(0, 1, 2));
+        Assert.True(wrap.Record(1, 1, 4));
+        Assert.True(wrap.Record(2, 1, 3));
+        Assert.Equal(4, wrap.Effective(1));
+        Assert.Equal(4, wrap.Measured(1, 1));
+        Assert.Equal(0, wrap.Measured(2, 0));
+        Assert.Equal(new[] { 0, 1, 5 }, Enumerable.Range(0, 3).Select(wrap.RowStart));
+    }
+}

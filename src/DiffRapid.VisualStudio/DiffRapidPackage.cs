@@ -432,7 +432,7 @@ public sealed class DiffRapidPackage : AsyncPackage
     public Task OpenMergeAsync(string leftPath, string basePath, string rightPath, string resultPath) =>
         OpenDocumentAsync(
             "Loading the merge",
-            async () => await MergeControl.CreateAsync(this, leftPath, basePath, rightPath, resultPath, (await DiffRapidSettings.ReadAsync(this)).Compare),
+            async () => await MergeControl.CreateAsync(this, leftPath, basePath, rightPath, resultPath, (await DiffRapidSettings.ReadAsync(this)).Compare, (await DiffRapidSettings.ReadAsync(this)).WordWrap),
             Path.GetFileName(resultPath) + " (merge)",
             hostsEditors: true);
 

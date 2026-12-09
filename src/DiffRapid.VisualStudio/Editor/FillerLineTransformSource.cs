@@ -87,7 +87,7 @@ internal sealed class FillerLineTransformSource : ILineTransformSource
         if (line.IsLastTextViewLineForSnapshotLine)
         {
             var row = state.RowOfLine[lineNumber];
-            var own = wrap.Measured(state.IsLeft, row);
+            var own = wrap.Measured(state.WrapSide, row);
             if (own > 0)
             {
                 bottom += (wrap.Effective(row) - own) * height;

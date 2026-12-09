@@ -48,6 +48,11 @@ internal sealed class DiffPaneState
     /// <summary>True for the left (original) pane; lines only on this side read as removed.</summary>
     public bool IsLeft { get; }
 
+    /// <summary>Which word-wrap measurement this pane fills in: 0 left, 1 right by default; a merge numbers its three source panes 0 to 2.</summary>
+    public int WrapSide { get => _wrapSide ?? (IsLeft ? 0 : 1); set => _wrapSide = value; }
+
+    private int? _wrapSide;
+
     /// <summary>Number of lines in the compared text (excludes the editor's empty line after a final newline).</summary>
     public int LineCount { get; }
 

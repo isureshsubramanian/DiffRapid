@@ -1177,7 +1177,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             var lineNumber = visualLine.Start.GetContainingLine().LineNumber;
             if (sawFirst && lineNumber < state.LineCount)
             {
-                changed |= wrap.Record(state.IsLeft, state.RowOfLine[lineNumber], count);
+                changed |= wrap.Record(state.WrapSide, state.RowOfLine[lineNumber], count);
             }
 
             sawFirst = false;
