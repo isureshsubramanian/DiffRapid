@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1146%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1225%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -41,7 +41,7 @@ agents can call.
 - **Editor-native text compare.** Side-by-side panes built on the Visual Studio editor, compared live as you type.
 - **Three-way merge** with automatic resolution of safe conflicts, and conflict markers compatible with Git.
 - **Folders at scale.** 200,000 files compared by size and date in about a second.
-- **Beyond text.** Hex, image, CSV/TSV/Excel tables, Word/Excel/PowerPoint text, JSON/XML/YAML structure,
+- **Beyond text.** Hex, image, CSV/TSV/Excel tables, Word/Excel/PowerPoint/PDF text, JSON/XML/YAML structure,
   C# members and the public API of assemblies and NuGet packages.
 - **Local history.** Every save is kept, so you can compare with any earlier version, even outside source control.
 - **AI that asks first.** Opt-in explanations and conflict proposals from a service you choose (OpenAI, Azure OpenAI,
@@ -180,6 +180,8 @@ diffrapid history list Program.cs
 | `hex`, `image`, `table`, `struct`, `semantic`, `api` | Specialized comparisons |
 | `log`, `diff --rev` | Compare with Git or TFVC revisions |
 | `history` | List, show, diff, snapshot and prune the local history |
+| `snapshot` | Save a folder as a manifest (size, time, hash) and later compare the folder with it |
+| `run` | Run the commands of a JSON recipe, with variables and expected exit codes |
 | `explain` | Ask an AI service to explain a diff or propose conflict resolutions |
 | `plugins`, `info`, `git-config`, `mcp` | Utilities and setup |
 
@@ -271,7 +273,7 @@ dotnet run --project perf/DiffRapid.Perf -c Release --no-build -- --runs 3
 
 ```
 DiffRapid.Core          .NET Standard 2.0  compare, merge, folders, sync, patches, tables, images, hex, structure, history
-DiffRapid.Documents     .NET Standard 2.0  Word, Excel and PowerPoint text extraction (Open XML SDK)
+DiffRapid.Documents     .NET Standard 2.0  Word, Excel, PowerPoint and PDF text extraction
 DiffRapid.Semantic      .NET Standard 2.0  C# member-level comparison (Roslyn)
 DiffRapid.Ai            .NET Standard 2.0  OpenAI-compatible and Azure OpenAI client, prompt builder, secret masking
 DiffRapid.Cli           .NET 10            diffrapid command line
