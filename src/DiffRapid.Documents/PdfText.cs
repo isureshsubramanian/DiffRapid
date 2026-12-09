@@ -102,6 +102,13 @@ public static class PdfText
         }
     }
 
+    // Bullets in PDFs are often a character of a symbol font that maps to the Unicode private use area, which no
+    // editor font draws (it shows as a box). The common ones are replaced by the bullets they stand for.
+    internal static string Readable(string text) =>
+        text.IndexOfAny(PrivateBullets) < 0 ? text : text.Replace('\uF0B7', '\u2022').Replace('\uF0A7', '\u25AA').Replace('\uF0D8', '\u27A2').Replace('\uF0FC', '\u2713');
+
+    private static readonly char[] PrivateBullets = { '\uF0B7', '\uF0A7', '\uF0D8', '\uF0FC' };
+
     // Runs on a line are joined without a space when one starts where the previous ended (a word split into several
     // pieces by kerning or font changes) and with one when there is a gap of at least a fifth of the font size.
     private static string Join(List<TextRunInfo> line)
@@ -122,7 +129,7 @@ public static class PdfText
                 }
             }
 
-            text.Append(run.Text);
+            text.Append(Readable(run.Text));
             previous = run;
         }
 

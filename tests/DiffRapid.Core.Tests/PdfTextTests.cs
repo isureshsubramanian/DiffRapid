@@ -135,3 +135,13 @@ public class PdfRunSpacingTests
         Assert.Contains("Hello world", text);
     }
 }
+
+public class PdfBulletTests
+{
+    [Fact]
+    public void Private_use_bullets_become_real_bullets_and_other_text_is_untouched()
+    {
+        Assert.Equal("\u2022 item \u25AA two", PdfText.Readable("\uF0B7 item \uF0A7 two"));
+        Assert.Equal("plain text", PdfText.Readable("plain text"));
+    }
+}
