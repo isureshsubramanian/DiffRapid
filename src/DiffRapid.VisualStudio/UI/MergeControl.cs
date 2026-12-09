@@ -180,7 +180,7 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             ?? throw new InvalidOperationException("Component model is unavailable."));
         var services = (OleServiceProvider)(await package.GetServiceAsync(typeof(OleServiceProvider))
             ?? throw new InvalidOperationException("The service provider is unavailable."));
-        var contentType = ContentTypeFor(resultPath, componentModel);
+        var contentType = ContentTypeFor(componentModel, resultPath, leftPath, basePath, rightPath);
 
         return Diagnostics.Step("Building the merge view", () =>
         {
@@ -211,15 +211,24 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         return text;
     }
 
-    private static IContentType ContentTypeFor(string path, IComponentModel componentModel)
+    // The result's extension decides first; when it names no specific type (a scratch name such as result.txt), the first
+    // input with a specific type decides, so the panes are still coloured as code.
+    private static IContentType ContentTypeFor(IComponentModel componentModel, params string[] paths)
     {
-        var extension = Path.GetExtension(path).TrimStart('.');
-        var byExtension = extension.Length == 0
-            ? null
-            : componentModel.GetService<IFileExtensionRegistryService>().GetContentTypeForExtension(extension);
-        return byExtension is null || byExtension.TypeName == "UNKNOWN"
-            ? componentModel.GetService<IContentTypeRegistryService>().GetContentType("text")
-            : byExtension;
+        var text = componentModel.GetService<IContentTypeRegistryService>().GetContentType("text");
+        foreach (var path in paths)
+        {
+            var extension = Path.GetExtension(path).TrimStart('.');
+            var byExtension = extension.Length == 0
+                ? null
+                : componentModel.GetService<IFileExtensionRegistryService>().GetContentTypeForExtension(extension);
+            if (byExtension is not null && byExtension.TypeName is not ("UNKNOWN" or "text" or "plaintext"))
+            {
+                return byExtension;
+            }
+        }
+
+        return text;
     }
 
     public void Dispose()
