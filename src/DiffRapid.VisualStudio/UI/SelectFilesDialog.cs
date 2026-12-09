@@ -140,7 +140,7 @@ internal sealed class SelectFilesDialog : DialogWindow
                 : Patching
                 ? "Choose a patch (unified diff or git diff) and where to apply it. Nothing is written until you review the preview and choose Apply."
                 : Folders
-                ? "Choose the two folders to compare. Results appear while the scan runs; double-click a file to compare it."
+                ? "Choose the two folders to compare. Results appear while the scan runs; double-click a file to compare it. A .zip, .nupkg or .vsix file, or folder@revision (for example src@HEAD~1), can stand in for a folder; those sides are read-only."
                 : "Choose the two files to compare side by side. Unsaved edits in open documents are included.",
             Margin = new Thickness(0, 4, 0, 0),
             TextWrapping = TextWrapping.Wrap,
@@ -215,7 +215,7 @@ internal sealed class SelectFilesDialog : DialogWindow
 
     private static string Normalize(string path) => path.Trim().Trim('"');
 
-    private bool Exists(string path) => Folders ? Directory.Exists(path) || DiffRapid.Core.Folders.FolderStaging.IsArchive(path) : File.Exists(path);
+    private bool Exists(string path) => Folders ? Directory.Exists(path) || DiffRapid.Core.Folders.FolderStaging.IsArchive(path) || DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(path, out _, out _) : File.Exists(path);
 
     private void AddRow(Grid grid, int row, string label, TextBox box, string browseTitle)
     {

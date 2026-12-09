@@ -109,6 +109,35 @@ public static class FolderStaging
     /// </summary>
     /// <exception cref="GitException">The folder is not in a Git repository, or the revision is unknown.</exception>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist at that revision.</exception>
+    /// <summary>
+    /// Splits <c>folder@revision</c> (for example <c>C:\repo\src@HEAD~1</c>) when the part before the last '@' is an
+    /// existing folder and a revision follows. A path that exists as written is never split.
+    /// </summary>
+    public static bool TrySplitRevision(string spec, out string folder, out string revision)
+    {
+        folder = revision = string.Empty;
+        if (string.IsNullOrWhiteSpace(spec) || Directory.Exists(spec) || File.Exists(spec))
+        {
+            return false;
+        }
+
+        var at = spec.LastIndexOf('@');
+        if (at <= 0 || at == spec.Length - 1 || !Directory.Exists(spec.Substring(0, at)))
+        {
+            return false;
+        }
+
+        folder = spec.Substring(0, at);
+        revision = spec.Substring(at + 1);
+        return true;
+    }
+
+    /// <summary>Opens a folder, an archive, or <c>folder@revision</c> (see <see cref="TrySplitRevision"/>).</summary>
+    public static async Task<StagedFolder> OpenSpecAsync(string spec, CancellationToken cancellationToken = default) =>
+        TrySplitRevision(spec, out var folder, out var revision)
+            ? await OpenRevisionAsync(folder, revision, cancellationToken).ConfigureAwait(false)
+            : Open(spec, cancellationToken);
+
     public static async Task<StagedFolder> OpenRevisionAsync(string folderPath, string revision, CancellationToken cancellationToken = default)
     {
         var repository = GitRepository.Find(folderPath)

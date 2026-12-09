@@ -197,3 +197,29 @@ public sealed class FolderStagingTests : IDisposable
         Assert.DoesNotContain("DiffRapid-", output.Result + error.Result);
     }
 }
+
+public class FolderRevisionSpecTests
+{
+    [Fact]
+    public void A_folder_at_a_revision_is_split_but_an_existing_path_is_not()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "diffrapid-spec-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(root + "@odd");
+        try
+        {
+            Assert.True(DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(root + "@HEAD~1", out var folder, out var revision));
+            Assert.Equal(root, folder);
+            Assert.Equal("HEAD~1", revision);
+            Assert.False(DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(root + "@odd", out _, out _));
+            Assert.False(DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(root + "@", out _, out _));
+            Assert.False(DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(Path.Combine(root, "missing") + "@HEAD", out _, out _));
+            Assert.False(DiffRapid.Core.Folders.FolderStaging.TrySplitRevision("", out _, out _));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+            Directory.Delete(root + "@odd", true);
+        }
+    }
+}

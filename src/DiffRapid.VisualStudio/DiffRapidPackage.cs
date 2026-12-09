@@ -400,11 +400,11 @@ public sealed class DiffRapidPackage : AsyncPackage
                 var staged = new List<IDisposable>();
                 try
                 {
-                    var left = await Task.Run(() => FolderStaging.Open(leftPath, DisposalToken));
+                    var left = await Task.Run(() => FolderStaging.OpenSpecAsync(leftPath, DisposalToken));
                     staged.Add(left);
-                    var right = await Task.Run(() => FolderStaging.Open(rightPath, DisposalToken));
+                    var right = await Task.Run(() => FolderStaging.OpenSpecAsync(rightPath, DisposalToken));
                     staged.Add(right);
-                    var archive = FolderStaging.IsArchive(leftPath) || FolderStaging.IsArchive(rightPath);
+                    var archive = FolderStaging.IsArchive(leftPath) || FolderStaging.IsArchive(rightPath) || FolderStaging.TrySplitRevision(leftPath, out _, out _) || FolderStaging.TrySplitRevision(rightPath, out _, out _);
                     return new FolderDiffControl(this, left.Path, right.Path, (await DiffRapidSettings.ReadAsync(this)).Folder, archive ? staged : null);
                 }
                 catch
