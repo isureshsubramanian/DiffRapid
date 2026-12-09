@@ -27,8 +27,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.SDK" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.VisualStudio.Workspace" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.VisualStudio.Workspace.VSIntegration" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" />
     <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all" />
   </ItemGroup>

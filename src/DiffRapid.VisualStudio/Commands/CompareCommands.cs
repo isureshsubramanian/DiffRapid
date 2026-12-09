@@ -13,40 +13,8 @@ internal static class CompareCommands
     // The text chosen with "Select for Compare", waiting for the other side.
     private static EditorSelection? _selectedForCompare;
 
-    // The package, for the Open Folder menu actions (a separate MEF part that is created by Visual Studio).
-    private static DiffRapidPackage? _package;
-
-    internal static bool IsPatchFilePath(string path) => IsPatchFile(path);
-
-    /// <summary>Open Folder menu: the Compare Files dialog with this file on the left.</summary>
-    internal static Task CompareFromWorkspaceAsync(string path) => RunFromWorkspaceAsync(async package =>
-    {
-        var dialog = new SelectFilesDialog(ComparisonTarget.Files, path, null);
-        if (dialog.ShowModal() == true)
-        {
-            await package.OpenComparisonAsync(dialog.LeftPath, dialog.RightPath);
-        }
-    });
-
-    internal static Task ViewPatchFromWorkspaceAsync(string path) => RunFromWorkspaceAsync(package => ViewPatchAsync(package, path));
-
-    internal static Task ApplyPatchFromWorkspaceAsync(string path) => RunFromWorkspaceAsync(package => ApplyPatchAsync(package, path));
-
-    private static async Task RunFromWorkspaceAsync(Func<DiffRapidPackage, Task> action)
-    {
-        var package = _package;
-        if (package is null)
-        {
-            return;
-        }
-
-        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
-        Run(package, () => action(package));
-    }
-
     public static async Task InitializeAsync(DiffRapidPackage package)
     {
-        _package = package;
         var commandService = await package.GetServiceAsync(typeof(IMenuCommandService)) as OleMenuCommandService
             ?? throw new InvalidOperationException("Menu command service is unavailable.");
 
