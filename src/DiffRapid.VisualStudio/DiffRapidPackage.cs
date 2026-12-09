@@ -434,7 +434,16 @@ public sealed class DiffRapidPackage : AsyncPackage
                     var right = await Task.Run(() => FolderStaging.OpenSpecAsync(rightPath, DisposalToken));
                     staged.Add(right);
                     var archive = FolderStaging.IsArchive(leftPath) || FolderStaging.IsArchive(rightPath) || FolderStaging.TrySplitRevision(leftPath, out _, out _) || FolderStaging.TrySplitRevision(rightPath, out _, out _);
-                    return new FolderDiffControl(this, left.Path, right.Path, (await DiffRapidSettings.ReadAsync(this)).Folder, archive ? staged : null, left.IsTemporary ? left.Label : null, right.IsTemporary ? right.Label : null);
+                    var folderOptions = (await DiffRapidSettings.ReadAsync(this)).Folder;
+
+                    // Git writes a revision's text files with this machine's line endings (core.autocrlf), which can
+                    // differ from the working tree's, so they must not make otherwise equal files look changed.
+                    if (FolderStaging.TrySplitRevision(leftPath, out _, out _) || FolderStaging.TrySplitRevision(rightPath, out _, out _))
+                    {
+                        folderOptions = folderOptions with { TextOptions = folderOptions.TextOptions with { IgnoreLineEndings = true } };
+                    }
+
+                    return new FolderDiffControl(this, left.Path, right.Path, folderOptions, archive ? staged : null, left.IsTemporary ? left.Label : null, right.IsTemporary ? right.Label : null);
                 }
                 catch
                 {
