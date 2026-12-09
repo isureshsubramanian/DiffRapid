@@ -50,6 +50,7 @@ internal static partial class Program
                          .docx, .xlsx and .pptx files are compared as their text.
           diffrapid diff  <left> <right> --report html|md|json [-o <file>]   report instead of the unified diff
           diffrapid diff <file> --rev <revision> [options]
+                         --comment <l|r>:<line>:<text>  add a review note to --report output (repeatable)
                          --align <l>:<r>  match line l of the left file with line r of the right file (repeatable)
                          --refactorings  also list renames and moves on stderr (the JSON report always includes them)
           diffrapid log <file> [-n <count>]

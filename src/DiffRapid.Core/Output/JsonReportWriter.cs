@@ -135,6 +135,22 @@ public static class JsonReportWriter
         }
 
         json.WriteEndArray();
+        if (options.Comments.Count > 0)
+        {
+            // Only present when the caller added review comments: [{ "side": "left|right", "line": 12, "text": "..." }].
+            json.WriteStartArray("comments");
+            foreach (var comment in options.Comments)
+            {
+                json.WriteStartObject();
+                json.WriteString("side", comment.Side == ReviewSide.Left ? "left" : "right");
+                json.WriteNumber("line", comment.Line);
+                json.WriteString("text", comment.Text);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+        }
+
         json.WriteEndObject();
         json.Flush();
     }

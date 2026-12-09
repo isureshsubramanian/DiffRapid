@@ -42,7 +42,7 @@ internal static partial class Program
                 "left-rev", "right-rev"]),
         ["dir3"] = CommandSchema.Compare.With(["no-recurse", "json"], ["method", "include", "exclude", "filter-file"]),
         ["diff"] = CommandSchema.Compare.With(["quiet", "refactorings"],
-            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output", "align"]),
+            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output", "align", "comment"]),
         ["log"] = new([], ["count"]),
         ["history"] = CommandSchema.Compare.With(["quiet"], ["store", "label", "cp", "context", "left-label", "right-label"]),
         ["merge"] = CommandSchema.Merge(),
