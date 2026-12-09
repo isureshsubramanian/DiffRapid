@@ -95,6 +95,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     // The files this comparison was opened for, kept so Save session can name them.
     internal (string Left, string Right)? SessionSource { get; set; }
 
+    // Shown once in the footer, because the comparison rewrites that line when it finishes.
+    private string? _sessionNote;
+
     // Lines matched by hand; they are forgotten when either file is edited, because line numbers move.
     private readonly Button _clearAlignment;
 
@@ -490,7 +493,11 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             UpdateOptions(_options with { Anchors = anchors });
         }
 
-        _position.Text = $"Session restored: {_comments.Count} comments, {anchors.Count} aligned lines";
+        _sessionNote = $"Session restored: {_comments.Count} comments, {anchors.Count} aligned lines";
+        if (anchors.Count == 0)
+        {
+            UpdatePosition();
+        }
     }
 
     private void ClearAlignment()
@@ -1162,6 +1169,11 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             : _currentDifference < 0
                 ? $"{Plural(count, "difference")}  ·  press F8 or Alt+Down to step through them"
                 : $"Difference {_currentDifference + 1} of {count:N0}";
+        if (_sessionNote is not null)
+        {
+            _position.Text = _sessionNote + "  ·  " + _position.Text;
+            _sessionNote = null;
+        }
     }
 
     // Forces the editor to re-query line transforms and repaint adornments.
