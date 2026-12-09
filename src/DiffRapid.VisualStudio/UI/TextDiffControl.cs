@@ -447,9 +447,10 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         CommentSyntax? syntax = extension switch
         {
-            ".c" or ".h" or ".cpp" or ".hpp" or ".cc" or ".java" or ".js" or ".ts" or ".tsx" or ".jsx" or ".go" or ".rs" or ".swift" or ".kt" or ".scss" or ".less" or ".css" => CommentSyntax.CStyle,
-            ".ps1" or ".psm1" or ".py" or ".sh" or ".rb" or ".yml" or ".yaml" or ".toml" or ".ini" or ".editorconfig" => CommentSyntax.Hash,
-            ".sql" => CommentSyntax.Sql,
+            ".c" or ".h" or ".cpp" or ".hpp" or ".cc" or ".java" or ".js" or ".mjs" or ".cjs" or ".jsonc" or ".ts" or ".tsx" or ".jsx" or ".go" or ".rs" or ".swift" or ".kt" or ".kts"
+                or ".scala" or ".dart" or ".php" or ".vue" or ".scss" or ".less" or ".css" or ".proto" or ".fs" => CommentSyntax.CStyle,
+            ".ps1" or ".psm1" or ".py" or ".sh" or ".rb" or ".yml" or ".yaml" or ".toml" or ".ini" or ".editorconfig" or ".r" or ".pl" or ".dockerfile" => CommentSyntax.Hash,
+            ".sql" or ".lua" => CommentSyntax.Sql,
             ".xml" or ".xaml" or ".config" or ".csproj" or ".vbproj" or ".props" or ".targets" or ".resx" or ".html" or ".htm" or ".svg" => CommentSyntax.Xml,
             _ => null,
         };
@@ -458,7 +459,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             return null;
         }
 
-        var rules = new ImportanceRules { Comments = syntax };
+        // Re-wrapping and re-indenting do not matter where layout carries no meaning; in Python, YAML and the like it does.
+        var layoutMatters = ReferenceEquals(syntax, CommentSyntax.Hash) && extension is not (".ps1" or ".psm1" or ".sh" or ".r" or ".pl");
+        var rules = new ImportanceRules { Comments = syntax, WhitespaceIsUnimportant = !layoutMatters };
         return (result, cancellation) => ImportanceClassifier.Classify(result, rules, cancellation).Hunks
             .Where(h => h.Importance == Importance.Unimportant)
             .Select(h => h.HunkIndex);
