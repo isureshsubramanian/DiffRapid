@@ -87,3 +87,51 @@ public class PdfTextTests
         Assert.Throws<OperationCanceledException>(() => PdfText.Extract(new MemoryStream(Pdf(["x"])), cts.Token));
     }
 }
+
+public class PdfRunSpacingTests
+{
+    // A one-page PDF whose single line is drawn as the given runs, each at its own position.
+    private static string Extract(params (int X, string Text)[] runs)
+    {
+        var content = new StringBuilder("BT /F1 12 Tf\n");
+        foreach (var (x, text) in runs)
+        {
+            content.Append($"1 0 0 1 {x} 700 Tm ({text}) Tj\n");
+        }
+
+        content.Append("ET");
+        var objects = new[]
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        };
+        var pdf = new StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+
+        var xref = pdf.Length;
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (var offset in offsets)
+        {
+            pdf.Append($"{offset:D10} 00000 n \n");
+        }
+
+        pdf.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return PdfText.Extract(new MemoryStream(Encoding.ASCII.GetBytes(pdf.ToString())));
+    }
+
+    [Fact]
+    public void Pieces_of_one_word_are_joined_and_separate_words_stay_apart()
+    {
+        // "Hel" at 12 pt is about 18 points wide, so "lo" at 90 starts where it ends; "world" starts far later.
+        var text = Extract((72, "Hel"), (90, "lo"), (200, "world"));
+        Assert.Contains("Hello world", text);
+    }
+}

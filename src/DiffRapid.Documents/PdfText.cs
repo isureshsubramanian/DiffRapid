@@ -20,6 +20,9 @@ public static class PdfText
     // Runs whose baselines differ by less than this many points are on one line.
     private const double LineTolerance = 3.0;
 
+    // A gap between two runs of at least this share of the font size is a space between words.
+    private const double SpaceFraction = 0.2;
+
     /// <summary>Extracts the text of the PDF at <paramref name="path"/>.</summary>
     /// <exception cref="InvalidDataException">The file is not a readable PDF, is encrypted with a password, or is too large to read.</exception>
     public static string Extract(string path, CancellationToken cancellationToken = default)
@@ -99,6 +102,30 @@ public static class PdfText
         }
     }
 
-    private static string Join(List<TextRunInfo> line) =>
-        string.Join(" ", line.OrderBy(run => run.X).Select(run => run.Text.Trim()));
+    // Runs on a line are joined without a space when one starts where the previous ended (a word split into several
+    // pieces by kerning or font changes) and with one when there is a gap of at least a fifth of the font size.
+    private static string Join(List<TextRunInfo> line)
+    {
+        var text = new StringBuilder();
+        TextRunInfo? previous = null;
+        foreach (var run in line.OrderBy(r => r.X))
+        {
+            if (previous is not null && text.Length > 0 && !char.IsWhiteSpace(text[text.Length - 1]) && !char.IsWhiteSpace(run.Text[0]))
+            {
+                var gap = run.X - (previous.X + previous.Width);
+                var size = run.FontSize > 0 ? run.FontSize : previous.FontSize;
+
+                // Without a width or font size there is nothing to measure the gap against; keep the words apart.
+                if (previous.Width <= 0 || size <= 0 || gap >= size * SpaceFraction)
+                {
+                    text.Append(' ');
+                }
+            }
+
+            text.Append(run.Text);
+            previous = run;
+        }
+
+        return text.ToString().Trim();
+    }
 }
