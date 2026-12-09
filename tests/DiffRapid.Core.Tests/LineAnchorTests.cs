@@ -25,9 +25,17 @@ public class LineAnchorTests
         Assert.Equal(2, Compare(left, right).Hunks.Count);
 
         var anchored = Compare(left, right, new LineAnchor(0, 1));
-        // alpha is matched with beta, so "same" is an addition before the pair and a removal after it; all of it touches,
-        // which makes one changed block of two lines on each side.
-        Assert.Equal(new DiffHunk(0, 2, 0, 2), Assert.Single(anchored.Hunks));
+        // alpha is paired with beta by the anchor. "same" is an addition before the pair and a removal after it; the
+        // removal joins the pair's block, the addition stays apart so the pair is not shifted onto other lines.
+        Assert.Equal(new[] { new DiffHunk(0, 0, 0, 1), new DiffHunk(0, 2, 1, 1) }, anchored.Hunks.ToArray());
+    }
+
+    [Fact]
+    public void An_anchor_pair_is_not_merged_into_a_longer_block_that_would_misalign_it()
+    {
+        // Left "extra, old" and right "new", with old anchored to new: extra is a removal, old/new stay a pair.
+        var result = Compare("extra\nold\n", "new\n", new LineAnchor(1, 0));
+        Assert.Equal(new[] { new DiffHunk(0, 1, 0, 0), new DiffHunk(1, 1, 0, 1) }, result.Hunks.ToArray());
     }
 
     [Fact]

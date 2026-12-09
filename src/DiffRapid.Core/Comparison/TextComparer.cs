@@ -103,9 +103,12 @@ public static class TextComparer
             }
         }
 
-        void Add(DiffHunk hunk)
+        void Add(DiffHunk hunk, bool anchorPair = false)
         {
-            if (hunks.Count > 0 && hunks[hunks.Count - 1] is { } last && last.LeftEnd == hunk.LeftStart && last.RightEnd == hunk.RightStart)
+            // Lines of a hunk pair up by position, so an anchor pair joins the hunk before it only when that hunk has
+            // as many lines on each side; otherwise the join would pair the anchor line with some other line.
+            if (hunks.Count > 0 && hunks[hunks.Count - 1] is { } last && last.LeftEnd == hunk.LeftStart && last.RightEnd == hunk.RightStart
+                && (!anchorPair || last.LeftCount == last.RightCount))
             {
                 hunks[hunks.Count - 1] = new DiffHunk(last.LeftStart, last.LeftCount + hunk.LeftCount, last.RightStart, last.RightCount + hunk.RightCount);
             }
@@ -121,7 +124,7 @@ public static class TextComparer
             Segment(anchor.LeftLine, anchor.RightLine);
             if (leftKeys[anchor.LeftLine] != rightKeys[anchor.RightLine])
             {
-                Add(new DiffHunk(anchor.LeftLine, 1, anchor.RightLine, 1));
+                Add(new DiffHunk(anchor.LeftLine, 1, anchor.RightLine, 1), anchorPair: true);
             }
 
             leftStart = anchor.LeftLine + 1;

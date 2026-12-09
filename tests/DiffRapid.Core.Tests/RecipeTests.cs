@@ -126,3 +126,45 @@ public sealed class RecipeTests : IDisposable
         Assert.Equal(2, Cli("run").Code);
     }
 }
+
+public sealed class RecipePolicyTests
+{
+    private static IReadOnlyList<string> Parse(string json, bool trusted = false, bool mask = false) =>
+        DiffRapid.Cli.Program.ParseRecipe(json, "recipes", Array.Empty<string>(), trusted, mask).SelectMany(s => s.Run).ToList();
+
+    [Theory]
+    [InlineData("""{ "steps": [ { "run": ["explain", "a", "b"] } ] }""")]
+    [InlineData("""{ "steps": [ { "run": ["sync", "a", "b"] } ] }""")]
+    [InlineData("""{ "steps": [ { "run": ["diff", "a", "b", "--prediffer", "Exec tools/x.exe"] } ] }""")]
+    [InlineData("""{ "steps": [ { "run": ["diff", "a", "b", "--prediffer", "ToLower | exec tools/x.exe"] } ] }""")]
+    [InlineData("""{ "steps": [ { "run": ["diff", "a", "b", "--unpacker=Exec x"] } ] }""")]
+    [InlineData("""{ "steps": [ { "run": ["diff", "a", "b", "--api-key-env", "TOKEN"] } ] }""")]
+    public void A_shared_recipe_cannot_run_programs_send_content_or_change_files(string json)
+    {
+        Assert.Throws<DiffRapid.Cli.Program.UsageException>(() => Parse(json));
+    }
+
+    [Fact]
+    public void The_same_recipe_is_allowed_when_trusted()
+    {
+        Assert.Contains("Exec x", Parse("""{ "steps": [ { "run": ["diff", "a", "b", "--prediffer", "Exec x"] } ] }""", trusted: true));
+    }
+
+    [Fact]
+    public void A_preview_never_contains_an_environment_value()
+    {
+        Environment.SetEnvironmentVariable("DIFFRAPID_TEST_SECRET", "hunter2");
+        var run = Parse("""{ "steps": [ { "run": ["diff", "${env:DIFFRAPID_TEST_SECRET}", "b"] } ] }""", mask: true);
+        Assert.DoesNotContain("hunter2", string.Join(" ", run));
+        Assert.Contains("${env:DIFFRAPID_TEST_SECRET}", run);
+    }
+
+    [Fact]
+    public void A_recipe_that_repeats_a_large_variable_is_refused_before_it_is_built()
+    {
+        var big = new string('x', 40000);
+        var uses = string.Join(",", Enumerable.Repeat("\"${v}\"", 200));
+        var json = "{ \"variables\": { \"v\": \"" + big + "\" }, \"steps\": [ { \"run\": [\"diff\", " + uses + "] } ] }";
+        Assert.Throws<DiffRapid.Cli.Program.UsageException>(() => Parse(json));
+    }
+}

@@ -56,6 +56,22 @@ public static class PatchView
         return new PatchExport(before, after, written);
     }
 
+    /// <summary>
+    /// Writes one exported file below <paramref name="root"/> (UTF-8, no byte order mark), refusing to write through a
+    /// link: the root, a folder between it and the file, or the file itself.
+    /// </summary>
+    /// <exception cref="System.IO.IOException">A link is in the way.</exception>
+    public static void WriteExportFile(string root, string target, string text)
+    {
+        if (System.IO.Directory.Exists(root) && (System.IO.File.GetAttributes(root) & System.IO.FileAttributes.ReparsePoint) != 0)
+        {
+            throw new System.IO.IOException($"'{root}' is a link; the export does not write through links.");
+        }
+
+        RefuseLinks(root, target);
+        System.IO.File.WriteAllText(target, text, new UTF8Encoding(false));
+    }
+
     // A symbolic link or junction in the destination (a file, or a folder between the root and the file) would send
     // the write somewhere else, so the export stops instead of following it.
     private static void RefuseLinks(string root, string target)

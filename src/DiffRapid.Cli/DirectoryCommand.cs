@@ -62,9 +62,11 @@ internal static partial class Program
             DetectRenames = args.Has("renames") || args.Has("similarity"),
             RenameSimilarityThreshold = Similarity(args),
         };
-        var result = FolderComparer.Compare(leftFolder.Path, rightFolder.Path, compareOptions) with
+        var comparison = FolderComparer.Compare(leftFolder.Path, rightFolder.Path, compareOptions);
+        var result = comparison with
         {
-            // Show the archive or revision, not the temporary folder it was unpacked into.
+            // Show the archive or revision, not the temporary folder it was unpacked into; "comparison" keeps the real
+            // folders for anything that reads files (the HTML report with differences).
             LeftRoot = leftFolder.IsTemporary ? leftFolder.Label : Path.GetFullPath(leftFolder.Path),
             RightRoot = rightFolder.IsTemporary ? rightFolder.Label : Path.GetFullPath(rightFolder.Path),
         };
@@ -137,7 +139,7 @@ internal static partial class Program
                 }
                 else
                 {
-                    WriteFolderHtml(args, result, options, writer);
+                    WriteFolderHtml(args, comparison, options, writer);
                 }
             }, new UTF8Encoding(reportFormat == "csv"));
         }

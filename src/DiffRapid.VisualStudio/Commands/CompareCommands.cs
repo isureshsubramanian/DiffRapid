@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.ComponentModel.Design;
 using System.Threading.Tasks;
 using DiffRapid.Core.VersionControl;
@@ -213,9 +214,24 @@ internal static class CompareCommands
         var export = await Task.Run(
             () =>
             {
-                var views = DiffRapid.Core.Patching.PatchView.Build(DiffRapid.Core.Patching.Patch.Parse(System.IO.File.ReadAllText(path)));
+                var views = DiffRapid.Core.Patching.PatchView.Build(DiffRapid.Core.Patching.Patch.ParseFile(path));
                 var folder = TemporaryFiles.NewFolder();
-                return DiffRapid.Core.Patching.PatchView.Export(views, folder);
+                try
+                {
+                    var exported = DiffRapid.Core.Patching.PatchView.Export(views, folder);
+                    if (exported.Files.Count == 0)
+                    {
+                        TemporaryFiles.DeleteFolder(folder);
+                    }
+
+                    return exported;
+                }
+                catch
+                {
+                    // A partial export holds half a patch's text; it is not left behind.
+                    TemporaryFiles.DeleteFolder(folder);
+                    throw;
+                }
             },
             package.DisposalToken);
         if (export.Files.Count == 0)
@@ -251,12 +267,33 @@ internal static class CompareCommands
 
         var file = dialog.FileName;
         var session = await Task.Run(() => DiffRapid.Core.Output.ComparisonSession.Load(file), package.DisposalToken);
+        // A session file can name any path. Sides outside its own folder are shown first, so a file received from someone
+        // else cannot open (or probe) other places unseen.
+        var sessionFolder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file))!.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        var outside = new[] { session.Left, session.Right }
+            .Where(p => !System.IO.Path.GetFullPath(p).StartsWith(sessionFolder, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (outside.Count > 0)
+        {
+            var answer = VsShellUtilities.ShowMessageBox(
+                package,
+                "This session opens paths outside its own folder:\n\n" + string.Join("\n", outside) + "\n\nOpen them?",
+                "DiffRapid",
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGICON.OLEMSGICON_QUERY,
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+            if (answer != 6)
+            {
+                return;
+            }
+        }
+
         var missing = session.IsFolder
             ? (!System.IO.Directory.Exists(session.Left) ? session.Left : !System.IO.Directory.Exists(session.Right) ? session.Right : null)
             : (!System.IO.File.Exists(session.Left) ? session.Left : !System.IO.File.Exists(session.Right) ? session.Right : null);
         if (missing is not null)
         {
-            ShowMessage(package, $"The session refers to '{missing}', which does not exist.");
+            ShowMessage(package, $"The session refers to '{System.IO.Path.GetFileName(missing.TrimEnd(System.IO.Path.DirectorySeparatorChar))}', which does not exist.");
             return;
         }
 

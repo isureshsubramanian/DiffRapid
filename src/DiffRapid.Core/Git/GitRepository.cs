@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DiffRapid.Core.IO;
@@ -216,8 +217,8 @@ public sealed class GitRepository : IVersionControl
     }
 
     /// <summary>
-    /// Exports a folder as it was at <paramref name="revision"/> to a zip archive (git archive); entry names are relative
-    /// to the folder. Attributes such as export-ignore apply. Returns null when the folder does not exist at that revision.
+    /// Exports a folder as it was at <paramref name="revision"/> to a zip archive of its raw blobs (no filters run); entry names are relative
+    /// to the folder. Returns null when the folder does not exist at that revision.
     /// </summary>
     /// <exception cref="GitException">The revision is unknown or git failed.</exception>
     public async Task<byte[]?> ArchiveFolderAsync(string revision, string folderPath, CancellationToken cancellationToken)
@@ -251,13 +252,65 @@ public sealed class GitRepository : IVersionControl
             }
         }
 
-        var archive = await Run(cancellationToken, "archive", "--format=zip", treeish).ConfigureAwait(false);
-        if (archive.ExitCode != 0)
+        // Raw blobs, not "git archive": archive runs the repository's smudge filters (filter.X.smudge in the repository's
+        // own config), which would execute a command chosen by whoever made the repository.
+        var listing = await Run(cancellationToken, "ls-tree", "-r", "-z", treeish).ConfigureAwait(false);
+        if (listing.ExitCode != 0)
         {
-            throw new GitException(archive.Error);
+            throw new GitException(listing.Error);
         }
 
-        return archive.Output;
+        var entries = new List<(string Sha, string Path)>();
+        foreach (var record in System.Text.Encoding.UTF8.GetString(listing.Output).Split('\0'))
+        {
+            var tab = record.IndexOf('\t');
+            if (tab < 0)
+            {
+                continue;
+            }
+
+            var fields = record.Substring(0, tab).Split(' ');
+            if (fields.Length == 3 && fields[1] == "blob" && IsCommitIdentifier(fields[2]))
+            {
+                entries.Add((fields[2], record.Substring(tab + 1)));
+            }
+        }
+
+        var blobs = new byte[entries.Count][];
+        using (var gate = new SemaphoreSlim(8))
+        {
+            await Task.WhenAll(entries.Select(async (entry, index) =>
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var blob = await Run(cancellationToken, "cat-file", "blob", entry.Sha).ConfigureAwait(false);
+                    if (blob.ExitCode != 0)
+                    {
+                        throw new GitException(blob.Error);
+                    }
+
+                    blobs[index] = blob.Output;
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            })).ConfigureAwait(false);
+        }
+
+        using var stream = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var item = zip.CreateEntry(entries[i].Path, System.IO.Compression.CompressionLevel.Fastest);
+                using var target = item.Open();
+                target.Write(blobs[i], 0, blobs[i].Length);
+            }
+        }
+
+        return stream.ToArray();
     }
 
     /// <summary>Reads raw revision bytes, or null for an absent file; :0 reads the index.</summary>

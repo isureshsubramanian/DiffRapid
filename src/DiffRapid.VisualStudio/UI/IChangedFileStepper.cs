@@ -16,4 +16,7 @@ internal interface IChangedFileStepper
 
     /// <summary>Opens the comparison of the next (<paramref name="direction"/> &gt; 0) or previous changed file.</summary>
     Task StepAsync(int direction);
+
+    /// <summary>Called once when the comparison the stepper was attached to closes, or was never opened as one, so the folder comparison can free what it kept for it.</summary>
+    void Released();
 }

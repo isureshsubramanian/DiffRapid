@@ -259,6 +259,9 @@ internal static class TemporaryFiles
     // Only the files directly in the folder are deleted, then the folder if it is empty: these folders never hold
     // subfolders, so anything else (and any link) is not ours and is left in place. A link file is removed itself,
     // never what it points to.
+    /// <summary>Deletes a folder made by <see cref="NewFolder"/> that is no longer needed; best effort.</summary>
+    public static void DeleteFolder(string path) => TryDeleteFolder(path);
+
     private static void TryDeleteFolder(string path)
     {
         try

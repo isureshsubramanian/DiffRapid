@@ -59,6 +59,12 @@ public static class RefactoringDetector
 
     private const int MaxLineLength = 4_000;
 
+    private const int MaxNameInSummary = 80;
+
+    // A summary is one line; a very long identifier would otherwise make it as long as the identifier.
+    private static string Shorten(string name) =>
+        name.Length <= MaxNameInSummary ? name : name.Substring(0, MaxNameInSummary) + "…";
+
     public static RefactoringReport Detect(TextDiffResult result, CancellationToken cancellationToken = default)
     {
         if (result is null)
@@ -125,14 +131,30 @@ public static class RefactoringDetector
 
         var lineCounts = perHunk.Values.SelectMany(p => p).GroupBy(p => p).ToDictionary(g => g.Key, g => g.Count());
         var accepted = new HashSet<(string, string)>(lineCounts.Where(kv => kv.Value >= MinRenameLines).Select(kv => kv.Key));
+        // One pass: which hunks each substitution occurs in (hunk numbers come out ascending).
+        var hunksByPair = new Dictionary<(string, string), List<int>>();
+        foreach (var entry in perHunk.OrderBy(kv => kv.Key))
+        {
+            foreach (var pair in entry.Value.Distinct())
+            {
+                if (!hunksByPair.TryGetValue(pair, out var list))
+                {
+                    hunksByPair[pair] = list = new List<int>();
+                }
+
+                list.Add(entry.Key);
+            }
+        }
+
         foreach (var pair in accepted.OrderBy(p => p.Item1, StringComparer.Ordinal).ThenBy(p => p.Item2, StringComparer.Ordinal))
         {
-            var hunks = perHunk.Where(kv => kv.Value.Contains(pair)).Select(kv => kv.Key).OrderBy(i => i).ToList();
+            cancellationToken.ThrowIfCancellationRequested();
+            var hunks = hunksByPair[pair];
             var lines = lineCounts[pair];
             groups.Add(new RefactoringGroup(
                 RefactoringKind.Rename,
-                string.Format(CultureInfo.InvariantCulture, "Renamed '{0}' to '{1}' ({2} {3})", pair.Item1, pair.Item2, lines, lines == 1 ? "line" : "lines"),
-                hunks,
+                string.Format(CultureInfo.InvariantCulture, "Renamed '{0}' to '{1}' ({2} {3})", Shorten(pair.Item1), Shorten(pair.Item2), lines, lines == 1 ? "line" : "lines"),
+                hunks.ToList(),
                 lines)
             {
                 OldName = pair.Item1,
@@ -149,20 +171,49 @@ public static class RefactoringDetector
         }
     }
 
+    private static int HunkContaining(IReadOnlyList<DiffHunk> hunks, int line, bool leftSide)
+    {
+        int low = 0, high = hunks.Count - 1;
+        while (low <= high)
+        {
+            var middle = (low + high) / 2;
+            var start = leftSide ? hunks[middle].LeftStart : hunks[middle].RightStart;
+            var end = leftSide ? hunks[middle].LeftEnd : hunks[middle].RightEnd;
+            if (line < start)
+            {
+                high = middle - 1;
+            }
+            else if (line >= end)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                return middle;
+            }
+        }
+
+        return -1;
+    }
+
     private static void DetectMoves(TextDiffResult result, List<RefactoringGroup> groups)
     {
         foreach (var move in result.MovedBlocks)
         {
             var hunks = new SortedSet<int>();
-            for (var h = 0; h < result.Hunks.Count; h++)
+            // Hunks are in document order on both sides, so each side's hunk is found by bisection.
+            var left = HunkContaining(result.Hunks, move.LeftStart, leftSide: true);
+            var right = HunkContaining(result.Hunks, move.RightStart, leftSide: false);
+            if (left >= 0)
             {
-                var hunk = result.Hunks[h];
-                if (move.LeftStart >= hunk.LeftStart && move.LeftStart < hunk.LeftEnd
-                    || move.RightStart >= hunk.RightStart && move.RightStart < hunk.RightEnd)
-                {
-                    hunks.Add(h);
-                }
+                hunks.Add(left);
             }
+
+            if (right >= 0)
+            {
+                hunks.Add(right);
+            }
+
 
             groups.Add(new RefactoringGroup(
                 RefactoringKind.Move,

@@ -64,11 +64,19 @@ public sealed class DiffRapidPackage : AsyncPackage
     /// <summary>Remembers that the comparison about to open for these two files came from a folder comparison.</summary>
     internal void RegisterStepper(string leftPath, string rightPath, UI.IChangedFileStepper stepper)
     {
+        UI.IChangedFileStepper? replaced;
         lock (_steppers)
         {
-            _steppers[(Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant())] = stepper;
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            _steppers.TryGetValue(key, out replaced);
+            _steppers[key] = stepper;
         }
+
+        replaced?.Released();
     }
+
+    /// <summary>Drops a stepper no comparison took (the files opened in a viewer that does not step), so it releases what it holds.</summary>
+    internal void DiscardStepper(string leftPath, string rightPath) => TakeStepper(leftPath, rightPath)?.Released();
 
     // A session being reopened: its comments and aligned lines are handed to the text comparison that opens for its files.
     private readonly System.Collections.Generic.Dictionary<(string, string), DiffRapid.Core.Output.ComparisonSession> _sessions = new();

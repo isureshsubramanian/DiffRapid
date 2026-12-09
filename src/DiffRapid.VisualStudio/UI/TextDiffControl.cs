@@ -92,6 +92,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private readonly StackPanel _stepButtons = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
     private IChangedFileStepper? _stepper;
 
+    // Which pane had the keyboard last: clicking the Comment button takes the focus from both, so the pane cannot be asked then.
+    private bool _lastFocusedLeft;
+
     // The files this comparison was opened for, kept so Save session can name them.
     internal (string Left, string Right)? SessionSource { get; set; }
 
@@ -112,6 +115,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _package = package;
         _left = left;
         _right = right;
+        _left.View.VisualElement.GotKeyboardFocus += (_, _) => _lastFocusedLeft = true;
+        _right.View.VisualElement.GotKeyboardFocus += (_, _) => _lastFocusedLeft = false;
         _options = options;
         _clearAlignment = DiffTheme.CommandButton("Clear alignment", "Forget the lines matched by hand", ClearAlignment);
         _clearAlignment.Visibility = Visibility.Collapsed;
@@ -257,6 +262,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
 
         _disposed = true;
+        _stepper?.Released();
         _ai.Close();
         _recompareTimer.Stop();
         _compareCancellation?.Cancel();
@@ -438,10 +444,10 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _clearAlignment.Visibility = Visibility.Visible;
     }
 
-    // The note goes on the pane that has the keyboard focus (the right one when neither has it).
+    // The note goes on the pane that has the keyboard focus, or had it last (the right one when neither ever did).
     private void AddComment()
     {
-        var left = _left.View.VisualElement.IsKeyboardFocusWithin;
+        var left = _left.View.VisualElement.IsKeyboardFocusWithin || (!_right.View.VisualElement.IsKeyboardFocusWithin && _lastFocusedLeft);
         var view = left ? _left.View : _right.View;
         var line = view.Caret.Position.BufferPosition.GetContainingLine().LineNumber + 1;
         var side = left ? ReviewSide.Left : ReviewSide.Right;

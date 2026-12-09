@@ -45,16 +45,26 @@ public sealed class ComparisonSession
     public IReadOnlyList<LineAnchor> Anchors { get; }
 
     /// <summary>Writes the session through a temporary file, so a failed write leaves the old file alone.</summary>
-    public void Save(string path) => AtomicFile.Write(path, stream => Write(stream));
+    // A side inside the session file's own folder is written relative to it, so the file carries no user or machine
+    // names and still opens when the folder is moved or shared; a side elsewhere stays absolute.
+    public void Save(string path)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string Shorten(string side) =>
+            Path.IsPathRooted(side) && IO.PathContainment.RelativeInside(folder, Path.GetFullPath(side)) is { } relative ? relative.Replace((char)92, '/') : side;
+        AtomicFile.Write(path, stream => Write(stream, Shorten(Left), Shorten(Right)));
+    }
 
-    public void Write(Stream stream)
+    public void Write(Stream stream) => Write(stream, Left, Right);
+
+    private void Write(Stream stream, string left, string right)
     {
         using var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         json.WriteStartObject();
         json.WriteNumber("version", FormatVersion);
         json.WriteString("kind", IsFolder ? "folder" : "file");
-        json.WriteString("left", Left);
-        json.WriteString("right", Right);
+        json.WriteString("left", left);
+        json.WriteString("right", right);
         json.WriteStartArray("comments");
         foreach (var comment in Comments)
         {
@@ -97,7 +107,7 @@ public sealed class ComparisonSession
     {
         try
         {
-            using var document = JsonDocument.Parse(stream);
+            using var document = JsonDocument.Parse(Folders.BoundedRead.ReadAll(stream, MaxFileBytes, "session"));
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number)
             {
@@ -176,6 +186,20 @@ public sealed class ComparisonSession
             throw new InvalidDataException("The session has an empty path.");
         }
 
-        return baseFolder is not null && !Path.IsPathRooted(path) ? Path.GetFullPath(Path.Combine(baseFolder, path)) : path!;
+        // Network (UNC) and device paths would make opening the session reach out to another machine or a device
+        // before anyone has seen the path.
+        if (path!.StartsWith("\\\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The session refers to a network or device path, which is not opened.");
+        }
+
+        if (baseFolder is null || Path.IsPathRooted(path))
+        {
+            return path;
+        }
+
+        // A relative path may climb out of the session file's folder (a session saved beside its sibling folders); the
+        // caller sees the resolved path and decides, as Visual Studio does by asking before it opens paths outside the folder.
+        return Path.GetFullPath(Path.Combine(baseFolder, path));
     }
 }

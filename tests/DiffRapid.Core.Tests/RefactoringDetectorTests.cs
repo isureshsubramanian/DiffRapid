@@ -96,3 +96,41 @@ public class RefactoringDetectorTests
         Assert.Same(result.Refactorings, result.Refactorings);
     }
 }
+
+public class RefactoringDetectorScaleTests
+{
+    [Fact]
+    public void Thousands_of_distinct_renames_are_grouped_in_linear_time_and_can_be_cancelled()
+    {
+        var left = new System.Text.StringBuilder();
+        var right = new System.Text.StringBuilder();
+        for (var i = 0; i < 8000; i++)
+        {
+            left.Append("a").Append(i).Append(" = 1;\na").Append(i).Append(" = 2;\nkeep").Append(i).Append(";\n");
+            right.Append("b").Append(i).Append(" = 1;\nb").Append(i).Append(" = 2;\nkeep").Append(i).Append(";\n");
+        }
+
+        var result = TextComparer.Compare(TextDocument.Parse(left.ToString()), TextDocument.Parse(right.ToString()));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var report = result.GetRefactorings(CancellationToken.None);
+        watch.Stop();
+        Assert.Equal(8000, report.Groups.Count);
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"Detection took {watch.ElapsedMilliseconds} ms");
+
+        var fresh = TextComparer.Compare(TextDocument.Parse(left.ToString()), TextDocument.Parse(right.ToString()));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => fresh.GetRefactorings(cancelled.Token));
+    }
+
+    [Fact]
+    public void A_very_long_identifier_is_shortened_in_the_summary()
+    {
+        var name = new string('x', 500);
+        var result = TextComparer.Compare(
+            TextDocument.Parse(name + " = 1;\n" + name + " = 2;\n"),
+            TextDocument.Parse("y = 1;\ny = 2;\n"));
+        var group = Assert.Single(result.GetRefactorings(CancellationToken.None).Groups);
+        Assert.True(group.Summary.Length < 250);
+    }
+}

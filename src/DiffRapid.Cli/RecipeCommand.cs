@@ -46,7 +46,7 @@ internal static partial class Program
         }
 
         var recipeDirectory = Path.GetDirectoryName(path)!;
-        var steps = ParseRecipe(File.ReadAllText(path), recipeDirectory, args.Values("set"));
+        var steps = ParseRecipe(File.ReadAllText(path), recipeDirectory, args.Values("set"), args.Has("trust"), args.Has("dry-run"));
         if (args.Has("dry-run"))
         {
             foreach (var step in steps)
@@ -89,7 +89,7 @@ internal static partial class Program
     internal sealed record RecipeStep(string Name, IReadOnlyList<string> Run, IReadOnlyList<int> Expect, bool ContinueOnError);
 
     /// <exception cref="UsageException">The recipe is not valid.</exception>
-    internal static IReadOnlyList<RecipeStep> ParseRecipe(string json, string recipeDirectory, IReadOnlyList<string> overrides)
+    internal static IReadOnlyList<RecipeStep> ParseRecipe(string json, string recipeDirectory, IReadOnlyList<string> overrides, bool trusted = false, bool maskEnvironment = false)
     {
         JsonDocument document;
         try
@@ -137,6 +137,7 @@ internal static partial class Program
             }
 
             var steps = new List<RecipeStep>();
+            var budget = new ExpansionBudget();
             var number = 0;
             foreach (var step in stepList.EnumerateArray())
             {
@@ -150,13 +151,18 @@ internal static partial class Program
                 foreach (var argument in run.EnumerateArray())
                 {
                     arguments.Add(argument.ValueKind == JsonValueKind.String
-                        ? Expand(argument.GetString()!, variables)
+                        ? Expand(argument.GetString()!, variables, maskEnvironment, budget)
                         : throw new UsageException($"Step {number}: every item of \"run\" must be a string."));
                 }
 
                 if (string.Equals(arguments[0], "run", StringComparison.OrdinalIgnoreCase) || string.Equals(arguments[0], "mcp", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new UsageException($"Step {number}: a recipe cannot run '{arguments[0]}'.");
+                }
+
+                if (!trusted)
+                {
+                    CheckRecipePolicy(number, arguments);
                 }
 
                 var expect = new List<int> { ExitSame, ExitDifferent };
@@ -174,22 +180,60 @@ internal static partial class Program
         }
     }
 
-    private static string Expand(string text, IReadOnlyDictionary<string, string> variables)
+    private const int MaxExpandedArgumentChars = 64 * 1024;
+    private const int MaxExpandedRecipeChars = 4 * 1024 * 1024;
+
+    // Counts the characters every expansion produces, so a recipe cannot repeat a large variable until memory runs out.
+    private sealed class ExpansionBudget
     {
+        private long _total;
+
+        public void Add(int length)
+        {
+            _total += length;
+            if (_total > MaxExpandedRecipeChars)
+            {
+                throw new UsageException($"The recipe expands to more than {MaxExpandedRecipeChars} characters.");
+            }
+        }
+    }
+
+    private static string Expand(string text, IReadOnlyDictionary<string, string> variables, bool maskEnvironment, ExpansionBudget budget)
+    {
+        var produced = 0;
+        void Count(int length)
+        {
+            produced += length;
+            budget.Add(length);
+            if (produced > MaxExpandedArgumentChars)
+            {
+                throw new UsageException($"A recipe argument expands to more than {MaxExpandedArgumentChars} characters.");
+            }
+        }
+
         try
         {
             return VariablePattern.Replace(text, match =>
             {
                 var name = match.Groups[1].Value;
+                string value;
                 if (name.StartsWith("env:", StringComparison.Ordinal))
                 {
-                    return Environment.GetEnvironmentVariable(name.Substring(4))
-                        ?? throw new UsageException($"The environment variable '{name.Substring(4)}' is not set.");
+                    // A preview (--dry-run) is often pasted into logs and chats, so it never shows a secret.
+                    value = maskEnvironment
+                        ? "${" + name + "}"
+                        : Environment.GetEnvironmentVariable(name.Substring(4))
+                            ?? throw new UsageException($"The environment variable '{name.Substring(4)}' is not set.");
+                }
+                else
+                {
+                    value = variables.TryGetValue(name, out var found)
+                        ? found
+                        : throw new UsageException($"The recipe uses ${{{name}}}, which is not defined; add it to \"variables\" or pass --set {name}=value.");
                 }
 
-                return variables.TryGetValue(name, out var value)
-                    ? value
-                    : throw new UsageException($"The recipe uses ${{{name}}}, which is not defined; add it to \"variables\" or pass --set {name}=value.");
+                Count(value.Length);
+                return value;
             });
         }
         catch (RegexMatchTimeoutException)
@@ -197,6 +241,45 @@ internal static partial class Program
             throw new UsageException("A recipe argument took too long to expand.");
         }
     }
+
+    private static readonly string[] RecipeBlockedCommands = { "run", "mcp", "explain", "sync", "apply", "git-config" };
+    private static readonly string[] RecipeBlockedOptions = { "--api-key-env", "--api-key", "--endpoint", "--azure-deployment", "--api-version" };
+
+    // A recipe may be someone else's file, so by default it can only compare: it cannot run other programs (an Exec
+    // plugin), send content to a service or read a secret for one, change files, or start another recipe or the server.
+    // --trust lifts the rules for a recipe the caller has read.
+    private static void CheckRecipePolicy(int number, IReadOnlyList<string> arguments)
+    {
+        var command = arguments[0].ToLowerInvariant();
+        if (Array.IndexOf(RecipeBlockedCommands, command) >= 0)
+        {
+            throw new UsageException($"Step {number}: a recipe cannot run '{arguments[0]}' unless it is run with --trust.");
+        }
+
+        for (var i = 1; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            var name = argument.IndexOf('=') is var eq and > 0 ? argument.Substring(0, eq) : argument;
+            if (Array.Exists(RecipeBlockedOptions, o => string.Equals(o, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new UsageException($"Step {number}: a recipe cannot use '{name}' unless it is run with --trust.");
+            }
+
+            if (string.Equals(name, "--prediffer", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "--unpacker", StringComparison.OrdinalIgnoreCase))
+            {
+                var pipeline = name.Length < argument.Length ? argument.Substring(name.Length + 1) : i + 1 < arguments.Count ? arguments[i + 1] : string.Empty;
+                foreach (var stage in pipeline.Split('|'))
+                {
+                    var first = stage.Trim().Split(new[] { ' ', '\t' }, 2)[0];
+                    if (string.Equals(first, "Exec", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new UsageException($"Step {number}: a recipe cannot run a program (Exec) unless it is run with --trust.");
+                    }
+                }
+            }
+        }
+    }
+
 
     private static string QuoteArgument(string argument) =>
         argument.Length == 0 || argument.Any(char.IsWhiteSpace) ? "\"" + argument.Replace("\"", "\\\"") + "\"" : argument;

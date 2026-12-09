@@ -25,7 +25,7 @@ internal static partial class Program
             throw new UsageException($"The patch file '{path}' does not exist.");
         }
 
-        var views = PatchView.Build(Patch.Parse(File.ReadAllText(path)));
+        var views = PatchView.Build(Patch.ParseFile(path));
         var export = args.Value("export");
         if (export is not null)
         {
@@ -40,8 +40,8 @@ internal static partial class Program
                 : $"{i + 1}. {view.DisplayPath}  +{view.Added} -{view.Removed}"));
             if (export is not null && !view.IsBinary)
             {
-                File.WriteAllText(Path.Combine(export, $"{i + 1}.before.txt"), view.Before, Utf8NoBom);
-                File.WriteAllText(Path.Combine(export, $"{i + 1}.after.txt"), view.After, Utf8NoBom);
+                PatchView.WriteExportFile(export, Path.Combine(export, $"{i + 1}.before.txt"), view.Before);
+                PatchView.WriteExportFile(export, Path.Combine(export, $"{i + 1}.after.txt"), view.After);
             }
         }
 

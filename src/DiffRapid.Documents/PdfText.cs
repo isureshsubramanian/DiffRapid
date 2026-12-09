@@ -42,10 +42,10 @@ public static class PdfText
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<TextRunInfo> runs;
+        DocumentAnalysis analysis;
         try
         {
-            runs = PdfAnalyzer.ExtractText(stream);
+            analysis = PdfAnalyzer.Analyze(stream, new AnalyzerOptions());
         }
         catch (PdfLimitExceededException ex)
         {
@@ -56,15 +56,38 @@ public static class PdfText
             throw new InvalidDataException("The file is not a readable PDF (damaged, or protected by a password): " + ex.Message, ex);
         }
 
+        if (analysis.Status == DocumentStatus.Rejected)
+        {
+            var reason = analysis.Rejection?.Reason ?? RejectionReason.None;
+            var detail = analysis.Rejection?.Detail;
+            throw new InvalidDataException(reason == RejectionReason.ResourceLimitExceeded
+                ? "The PDF is larger or more complex than DiffRapid reads: " + detail
+                : "The file is not a readable PDF (damaged, or protected by a password): " + (detail ?? reason.ToString()));
+        }
+
+        // A page that lost content to a resource limit says so in its header: two PDFs that differ only in what that page
+        // lost would otherwise compare equal.
+        var incomplete = (analysis.Pages ?? Array.Empty<PageClassification>())
+            .Where(p => p.Incomplete)
+            .ToDictionary(p => p.PageIndex, p => string.Join(", ", p.IncompleteReasons ?? Array.Empty<string>()));
+        var runs = analysis.TextRuns ?? Array.Empty<TextRunInfo>();
         var text = new StringBuilder();
         long used = 0;
-        foreach (var page in runs.GroupBy(run => run.PageIndex).OrderBy(group => group.Key))
+        var pages = runs.GroupBy(run => run.PageIndex).ToDictionary(group => group.Key, group => (IEnumerable<TextRunInfo>)group);
+        foreach (var index in pages.Keys.Union(incomplete.Keys).OrderBy(key => key))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var header = "=== Page " + (page.Key + 1) + " ===\n";
+            var header = "=== Page " + (index + 1) + (incomplete.TryGetValue(index, out var why)
+                ? " (text incomplete: " + (why.Length == 0 ? "a limit was reached" : why) + ")"
+                : string.Empty) + " ===\n";
             ExtractLimits.AddText(ref used, header.Length);
             text.Append(header);
-            foreach (var line in Lines(page))
+            if (!pages.TryGetValue(index, out var pageRuns))
+            {
+                continue;
+            }
+
+            foreach (var line in Lines(pageRuns))
             {
                 ExtractLimits.AddText(ref used, line.Length + 1);
                 text.Append(line).Append('\n');

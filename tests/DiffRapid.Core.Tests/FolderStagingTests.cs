@@ -196,6 +196,81 @@ public sealed class FolderStagingTests : IDisposable
         Assert.DoesNotContain("keep.txt", output.Result);
         Assert.DoesNotContain("DiffRapid-", output.Result + error.Result);
     }
+
+    [Fact]
+    public async Task A_revision_is_staged_without_running_the_repository_filters()
+    {
+        var repo = Path.Combine(_root, "filtered");
+        Directory.CreateDirectory(repo);
+        try
+        {
+            await Git(repo, "init");
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
+        {
+            Assert.Skip("git is not on PATH.");
+        }
+
+        var marker = Path.Combine(_root, "filter-ran.txt").Replace((char)92, '/');
+        await Git(repo, "config", "user.name", "Test");
+        await Git(repo, "config", "user.email", "t@example.invalid");
+        await Git(repo, "config", "commit.gpgsign", "false");
+        await Git(repo, "config", "filter.spy.smudge", "echo ran > \"" + marker + "\" && cat");
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt filter=spy\n");
+        File.WriteAllText(Path.Combine(repo, "a.txt"), "one");
+        await Git(repo, "add", ".");
+        await Git(repo, "-c", "filter.spy.clean=cat", "commit", "-m", "first");
+
+        using var staged = await FolderStaging.OpenRevisionAsync(repo, "HEAD");
+        Assert.Equal("one", File.ReadAllText(Path.Combine(staged.Path, "a.txt")));
+        Assert.False(File.Exists(marker), "the smudge filter ran");
+    }
+
+    [Fact]
+    public void Entries_that_differ_only_in_case_are_refused()
+    {
+        var zip = Zip("case.zip", ("Config.ini", "a"), ("config.ini", "b"));
+        Assert.Throws<InvalidDataException>(() => { using var _ = FolderStaging.Open(zip); });
+    }
+
+    [Theory]
+    [InlineData("NUL.txt")]
+    [InlineData("dir/con")]
+    [InlineData("policy.txt.")]
+    [InlineData("name ")]
+    public void Names_windows_would_rewrite_or_treat_as_devices_are_refused(string entry)
+    {
+        var zip = Zip("names.zip", (entry, "x"));
+        Assert.Throws<InvalidDataException>(() => { using var _ = FolderStaging.Open(zip); });
+    }
+
+    [Fact]
+    public void An_explicit_empty_folder_entry_is_kept()
+    {
+        var path = Path.Combine(_root, "dirs.zip");
+        using (var stream = File.Create(path))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            archive.CreateEntry("empty/");
+            using var writer = new StreamWriter(archive.CreateEntry("a.txt").Open());
+            writer.Write("a");
+        }
+
+        using var staged = FolderStaging.Open(path);
+        Assert.True(Directory.Exists(Path.Combine(staged.Path, "empty")));
+    }
+
+    [Fact]
+    public void An_archive_whose_central_directory_does_not_end_where_the_end_record_starts_is_refused()
+    {
+        var path = Zip("bent.zip", ("a.txt", "a"));
+        var bytes = File.ReadAllBytes(path);
+        // Bump the central directory size in the end record (22 bytes from the end; size at offset 12).
+        var end = bytes.Length - 22;
+        bytes[end + 12] += 7;
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(() => { using var _ = FolderStaging.Open(path); });
+    }
 }
 
 public class FolderRevisionSpecTests

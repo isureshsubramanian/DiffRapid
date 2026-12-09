@@ -319,6 +319,26 @@ public sealed class ReportTests : IDisposable
         Assert.Contains("<mark>new</mark>", File.ReadAllText(withDiffs));
     }
 
+    [Fact]
+    public async Task Cli_folder_report_keeps_the_diffs_when_a_side_is_an_archive()
+    {
+        var left = Path.Combine(_root, "zl");
+        var right = Path.Combine(_root, "zr");
+        Directory.CreateDirectory(left);
+        Directory.CreateDirectory(right);
+        File.WriteAllText(Path.Combine(left, "a.txt"), "old\n");
+        File.WriteAllText(Path.Combine(right, "a.txt"), "new\n");
+        var archive = Path.Combine(_root, "left.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(left, archive);
+        var html = Path.Combine(_root, "zip-diffs.html");
+
+        Assert.Equal(1, await Program.Main(["dir", archive, right, "--report", html, "--include-diffs"]));
+
+        var text = File.ReadAllText(html);
+        Assert.Contains("<mark>new</mark>", text);
+        Assert.Contains("left.zip", text);
+    }
+
     private static int CountOf(string text, string value)
     {
         var count = 0;

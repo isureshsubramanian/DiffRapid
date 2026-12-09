@@ -9,11 +9,17 @@ namespace DiffRapid.VisualStudio.Editor;
 /// shorter sides (a filler row is one line tall until the text beside it wraps). Rows not laid out yet count as one
 /// line, and every change of a measurement leads to one more layout, after which the numbers stay put.
 /// </summary>
+/// <remarks>
+/// The heights of the rows are kept in a Fenwick tree, so a measurement that changes costs O(log rows) and a row's start
+/// or the row at a height is found in O(log rows): a layout that measures thousands of rows never rebuilds a table of
+/// all of them.
+/// </remarks>
 internal sealed class WrapAlignment
 {
     private readonly int[][] _sides;
     private readonly int _rows;
-    private int[]? _prefix;
+    private readonly int[] _height;
+    private readonly long[] _tree;
 
     public WrapAlignment(int rows, int sides = 2)
     {
@@ -22,6 +28,24 @@ internal sealed class WrapAlignment
         for (var i = 0; i < sides; i++)
         {
             _sides[i] = new int[rows];
+        }
+
+        // Every row counts as one line until it is measured.
+        _height = new int[rows];
+        _tree = new long[rows + 1];
+        for (var r = 0; r < rows; r++)
+        {
+            _height[r] = 1;
+        }
+
+        for (var i = 1; i <= rows; i++)
+        {
+            _tree[i] += 1;
+            var parent = i + (i & -i);
+            if (parent <= rows)
+            {
+                _tree[parent] += _tree[i];
+            }
         }
     }
 
@@ -41,13 +65,7 @@ internal sealed class WrapAlignment
             return 1;
         }
 
-        var tallest = 1;
-        foreach (var side in _sides)
-        {
-            tallest = Math.Max(tallest, side[row]);
-        }
-
-        return tallest;
+        return _height[row];
     }
 
     /// <summary>Records a measurement; true when it differs from the last one.</summary>
@@ -65,7 +83,22 @@ internal sealed class WrapAlignment
         }
 
         values[row] = visualLines;
-        _prefix = null;
+        var tallest = 1;
+        foreach (var other in _sides)
+        {
+            tallest = Math.Max(tallest, other[row]);
+        }
+
+        var change = tallest - _height[row];
+        if (change != 0)
+        {
+            _height[row] = tallest;
+            for (var i = row + 1; i <= _rows; i += i & -i)
+            {
+                _tree[i] += change;
+            }
+        }
+
         return true;
     }
 
@@ -75,39 +108,45 @@ internal sealed class WrapAlignment
     /// <summary>Visual lines above <paramref name="row"/>: where the row starts, in line heights.</summary>
     public int RowStart(int row)
     {
-        var prefix = Prefix();
-        return prefix[Math.Max(0, Math.Min(row, Rows))];
+        var count = Math.Max(0, Math.Min(row, Rows));
+        long sum = 0;
+        for (var i = count; i > 0; i -= i & -i)
+        {
+            sum += _tree[i];
+        }
+
+        return (int)sum;
     }
 
     /// <summary>The aligned row that contains a position <paramref name="y"/> line heights from the top.</summary>
     public int RowAt(double y)
     {
-        var prefix = Prefix();
-        int lo = 0, hi = Rows - 1;
-        if (hi < 0)
+        if (Rows == 0 || y <= 0)
         {
             return 0;
         }
 
-        if (y <= 0)
+        // The last row whose start is at or above y: descend the tree for the largest prefix whose sum is at most y.
+        var position = 0;
+        long remaining = (long)Math.Floor(y);
+        var step = 1;
+        while (step * 2 <= Rows)
         {
-            return 0;
+            step *= 2;
         }
 
-        while (lo < hi)
+        for (; step > 0; step /= 2)
         {
-            var mid = (lo + hi + 1) / 2;
-            if (prefix[mid] <= y)
+            var next = position + step;
+            if (next <= Rows && _tree[next] <= remaining)
             {
-                lo = mid;
-            }
-            else
-            {
-                hi = mid - 1;
+                position = next;
+                remaining -= _tree[next];
             }
         }
 
-        return lo;
+        // The first "position" rows end at or above y, so row "position" starts at or above it; clamped to the last row.
+        return Math.Min(position, Rows - 1);
     }
 
     /// <summary>A position in line heights turned into a possibly fractional row number, as the overview bar counts.</summary>
@@ -115,22 +154,5 @@ internal sealed class WrapAlignment
     {
         var row = RowAt(y);
         return row + (y - RowStart(row)) / Effective(row);
-    }
-
-    private int[] Prefix()
-    {
-        if (_prefix is { } cached)
-        {
-            return cached;
-        }
-
-        var prefix = new int[Rows + 1];
-        for (var r = 0; r < Rows; r++)
-        {
-            prefix[r + 1] = prefix[r] + Effective(r);
-        }
-
-        _prefix = prefix;
-        return prefix;
     }
 }

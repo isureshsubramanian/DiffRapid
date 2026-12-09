@@ -147,3 +147,77 @@ public sealed class FolderSnapshotTests : IDisposable
         Assert.Equal(2, Cli("snapshot", "compare", Path.Combine(_root, "missing.json"), Folder).Code);
     }
 }
+
+public sealed class FolderSnapshotSafetyTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "diffrapid-snapsafe-" + Guid.NewGuid().ToString("N"));
+
+    public FolderSnapshotSafetyTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    [Fact]
+    public void Recorded_files_the_filters_leave_out_are_not_reported_removed()
+    {
+        File.WriteAllText(Path.Combine(_root, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(_root, "b.log"), "b");
+        var snapshot = FolderSnapshot.Create(_root);
+        var filtered = new FolderCompareOptions { ExcludeFiles = new[] { "*.log" } };
+        File.Delete(Path.Combine(_root, "b.log"));
+        var comparison = snapshot.Compare(_root, filtered);
+        Assert.True(comparison.AreEqual);
+        Assert.Equal(1, comparison.IdenticalCount);
+    }
+
+    [Fact]
+    public void A_snapshot_with_a_huge_ignored_array_is_refused_by_size_not_by_indexing_it()
+    {
+        var json = new System.Text.StringBuilder("{\"version\":1,\"files\":[],\"x\":[");
+        for (var i = 0; i < 1000; i++)
+        {
+            json.Append("0,");
+        }
+
+        json.Append("0]}");
+        var snapshot = FolderSnapshot.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.ToString())));
+        Assert.Empty(snapshot.Entries);
+
+        using var endless = new EndlessStream();
+        Assert.Throws<InvalidDataException>(() => FolderSnapshot.Read(endless));
+    }
+
+    [Fact]
+    public void An_empty_file_is_snapshotted_without_being_opened()
+    {
+        File.WriteAllText(Path.Combine(_root, "empty.txt"), string.Empty);
+        var snapshot = FolderSnapshot.Create(_root);
+        Assert.Equal("empty.txt", Assert.Single(snapshot.Entries).Path);
+        Assert.True(snapshot.Compare(_root).AreEqual);
+    }
+
+    [Fact]
+    public void The_label_does_not_carry_the_folders_parent_path()
+    {
+        var snapshot = FolderSnapshot.Create(_root);
+        Assert.Equal(Path.GetFileName(_root), snapshot.Label);
+    }
+
+    private sealed class EndlessStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Array.Fill(buffer, (byte)' ', offset, count);
+            return count;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

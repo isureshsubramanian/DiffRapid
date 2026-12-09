@@ -40,6 +40,10 @@ public sealed class TextDiffResult
     /// </summary>
     public RefactoringReport Refactorings => _refactorings ??= RefactoringDetector.Detect(this);
 
+    /// <summary>The same as <see cref="Refactorings"/>, but the search stops when <paramref name="cancellationToken"/> is cancelled (nothing is kept then).</summary>
+    public RefactoringReport GetRefactorings(System.Threading.CancellationToken cancellationToken) =>
+        _refactorings ??= RefactoringDetector.Detect(this, cancellationToken);
+
     public IEnumerable<DiffHunk> ImportantHunks => Hunks.Where(h => h.Significance == DiffSignificance.Important);
 
     public int DifferenceCount => ImportantHunks.Count();

@@ -60,3 +60,33 @@ public sealed class ComparisonSessionTests : IDisposable
         Assert.Throws<ArgumentException>(() => new ComparisonSession(false, "", "b"));
     }
 }
+
+public class ComparisonSessionSafetyTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "diffrapid-session-" + Guid.NewGuid().ToString("N"));
+
+    public ComparisonSessionSafetyTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    [Theory]
+    [InlineData("\\\\host\\share\\a.txt")]
+    [InlineData("//host/share/a.txt")]
+    [InlineData("\\\\?\\C:\\a.txt")]
+    public void Network_and_device_paths_are_refused(string path)
+    {
+        var json = "{ \"version\": 1, \"kind\": \"file\", \"left\": \"" + path + "\", \"right\": \"b\" }";
+        Assert.Throws<InvalidDataException>(() => ComparisonSession.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)), _root));
+    }
+
+    [Fact]
+    public void A_side_inside_the_session_folder_is_saved_relative()
+    {
+        var file = Path.Combine(_root, "s.diffrapid");
+        var session = new ComparisonSession(false, Path.Combine(_root, "l.txt"), Path.Combine(_root, "sub", "r.txt"));
+        session.Save(file);
+        var text = File.ReadAllText(file);
+        Assert.DoesNotContain(_root.Replace("\\", "\\\\"), text);
+        Assert.Equal(Path.Combine(_root, "sub", "r.txt"), ComparisonSession.Load(file).Right);
+    }
+}

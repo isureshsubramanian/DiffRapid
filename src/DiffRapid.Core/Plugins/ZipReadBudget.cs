@@ -49,6 +49,7 @@ internal sealed class ZipReadBudget
         if (input.CanSeek)
         {
             CheckArchiveLength(input.Length);
+            CheckCentralDirectory(input);
             return new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
         }
 
@@ -62,7 +63,65 @@ internal sealed class ZipReadBudget
         }
 
         copy.Position = 0;
+        CheckCentralDirectory(copy);
         return new ZipArchive(copy, ZipArchiveMode.Read, leaveOpen: false);
+    }
+
+    /// <summary>The most central directory bytes read before the entries are counted (about 700,000 records).</summary>
+    public const long MaxCentralDirectoryBytes = 32L * 1024 * 1024;
+
+    // ZipArchive builds every central directory record before the entry count can be checked, so the directory's size is
+    // read from the end record first: a non-Zip64 archive whose directory is bigger than the limit, or does not end where
+    // the end record starts (the only thing that stops ZipArchive reading records), is refused before any is built.
+    private static void CheckCentralDirectory(Stream input)
+    {
+        const int EndRecordLength = 22;
+        var length = input.Length;
+        var tailLength = (int)System.Math.Min(length, EndRecordLength + 65535);
+        if (tailLength < EndRecordLength)
+        {
+            return;
+        }
+
+        var tail = new byte[tailLength];
+        var position = input.Position;
+        input.Position = length - tailLength;
+        var got = 0;
+        while (got < tail.Length)
+        {
+            var n = input.Read(tail, got, tail.Length - got);
+            if (n <= 0)
+            {
+                break;
+            }
+
+            got += n;
+        }
+
+        input.Position = position;
+        for (var i = got - EndRecordLength; i >= 0; i--)
+        {
+            if (tail[i] != 0x50 || tail[i + 1] != 0x4B || tail[i + 2] != 5 || tail[i + 3] != 6)
+            {
+                continue;
+            }
+
+            var directorySize = System.BitConverter.ToUInt32(tail, i + 12);
+            var directoryOffset = System.BitConverter.ToUInt32(tail, i + 16);
+            var count = System.BitConverter.ToUInt16(tail, i + 10);
+            if (count == 0xFFFF || directorySize == 0xFFFFFFFF || directoryOffset == 0xFFFFFFFF)
+            {
+                return; // Zip64: the archive length cap stands.
+            }
+
+            var endPosition = length - tailLength + i;
+            if (directorySize > MaxCentralDirectoryBytes || directoryOffset + (long)directorySize != endPosition)
+            {
+                throw new InvalidDataException("The archive's central directory is larger than expected or inconsistent.");
+            }
+
+            return;
+        }
     }
 
     private static void CheckArchiveLength(long length)

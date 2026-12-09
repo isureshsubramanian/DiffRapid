@@ -39,6 +39,22 @@ public sealed record Patch(IReadOnlyList<FilePatch> Files)
     // and the match is cut off after a second whatever else happens.
     private static readonly Regex GitHeader = new("^diff --git (\"(?:\\\\.|[^\"\\\\])*\"|a/.*?) (\"(?:\\\\.|[^\"\\\\])*\"|b/.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
+    /// <summary>The longest patch file read, in bytes.</summary>
+    public const long MaxFileBytes = 64L * 1024 * 1024;
+
+    /// <summary>Reads and parses a patch file of at most <see cref="MaxFileBytes"/>.</summary>
+    /// <exception cref="System.IO.InvalidDataException">The file is longer than the limit.</exception>
+    public static Patch ParseFile(string path)
+    {
+        var length = new System.IO.FileInfo(path).Length;
+        if (length > MaxFileBytes)
+        {
+            throw new System.IO.InvalidDataException($"The patch file is longer than {MaxFileBytes} bytes.");
+        }
+
+        return Parse(System.IO.File.ReadAllText(path));
+    }
+
     /// <summary>Parses plain unified diffs and git text diffs.</summary>
     public static Patch Parse(string text)
     {

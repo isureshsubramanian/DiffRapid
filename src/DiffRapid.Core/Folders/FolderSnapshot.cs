@@ -41,10 +41,13 @@ public sealed class FolderSnapshot
     public const int FormatVersion = 1;
 
     /// <summary>The most files a snapshot file may list when it is read.</summary>
-    public const int MaxEntries = 5_000_000;
+    public const int MaxEntries = 500_000;
 
     /// <summary>The longest snapshot file read, in bytes.</summary>
-    public const long MaxFileBytes = 1024L * 1024 * 1024;
+    public const long MaxFileBytes = 128L * 1024 * 1024;
+
+    /// <summary>The longest entry path read, in characters.</summary>
+    public const int MaxPathLength = 4096;
 
     public FolderSnapshot(string label, DateTime createdUtc, IReadOnlyList<SnapshotEntry> entries)
     {
@@ -70,10 +73,10 @@ public sealed class FolderSnapshot
         var entries = new List<SnapshotEntry>();
         foreach (var (relative, info) in Enumerate(full, options ?? new FolderCompareOptions(), cancellationToken))
         {
-            entries.Add(new SnapshotEntry(relative, info.Length, info.LastWriteTimeUtc, Hex(XxHash64.ComputeFile(info.FullName, cancellationToken))));
+            entries.Add(new SnapshotEntry(relative, info.Length, info.LastWriteTimeUtc, HashOf(info, cancellationToken)));
         }
 
-        return new FolderSnapshot(full, DateTime.UtcNow, entries);
+        return new FolderSnapshot(System.IO.Path.GetFileName(full.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar)) is { Length: > 0 } leaf ? leaf : "snapshot", DateTime.UtcNow, entries);
     }
 
     /// <summary>
@@ -87,7 +90,8 @@ public sealed class FolderSnapshot
         options ??= new FolderCompareOptions();
         var comparer = options.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         var recorded = new Dictionary<string, SnapshotEntry>(comparer);
-        foreach (var entry in Entries)
+        var filtered = CreateFilter(options);
+        foreach (var entry in Entries.Where(e => !IsFilteredOut(filtered, e.Path, options.Recursive)))
         {
             recorded[entry.Path] = entry;
         }
@@ -106,7 +110,7 @@ public sealed class FolderSnapshot
 
             var same = info.Length == entry.Size
                 && (trustTimes && (info.LastWriteTimeUtc - entry.LastWriteUtc).Duration() <= options.TimeTolerance
-                    || string.Equals(Hex(XxHash64.ComputeFile(info.FullName, cancellationToken)), entry.Hash, StringComparison.Ordinal));
+                    || string.Equals(HashOf(info, cancellationToken), entry.Hash, StringComparison.Ordinal));
             if (same)
             {
                 identical++;
@@ -117,7 +121,7 @@ public sealed class FolderSnapshot
             }
         }
 
-        foreach (var entry in Entries.Where(e => !seen.Contains(e.Path)))
+        foreach (var entry in recorded.Values.Where(e => !seen.Contains(e.Path)))
         {
             changes.Add(new SnapshotChange(entry.Path, FolderCompareStatus.LeftOnly));
         }
@@ -157,64 +161,134 @@ public sealed class FolderSnapshot
     public static FolderSnapshot Load(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (stream.Length > MaxFileBytes)
-        {
-            throw new InvalidDataException($"The snapshot file is longer than {MaxFileBytes} bytes.");
-        }
-
         return Read(stream);
     }
 
-    /// <summary>Reads a snapshot from JSON.</summary>
-    /// <exception cref="InvalidDataException">The data is not a snapshot of a supported version.</exception>
+    /// <summary>Reads a snapshot from JSON, at most <see cref="MaxFileBytes"/> of it.</summary>
+    /// <exception cref="InvalidDataException">The data is not a snapshot of a supported version, or is too large.</exception>
     public static FolderSnapshot Read(Stream stream)
     {
+        var data = BoundedRead.ReadAll(stream, MaxFileBytes, "snapshot");
         try
         {
-            using var document = JsonDocument.Parse(stream);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number)
-            {
-                throw new InvalidDataException("The file is not a DiffRapid folder snapshot.");
-            }
-
-            if (version.GetInt32() != FormatVersion)
-            {
-                throw new InvalidDataException($"The snapshot is format version {version.GetInt32()}; this DiffRapid reads version {FormatVersion}.");
-            }
-
-            var files = root.GetProperty("files");
-            if (files.GetArrayLength() > MaxEntries)
-            {
-                throw new InvalidDataException($"The snapshot lists more than {MaxEntries} files.");
-            }
-
-            var entries = new List<SnapshotEntry>(files.GetArrayLength());
-            foreach (var file in files.EnumerateArray())
-            {
-                var entryPath = file.GetProperty("path").GetString() ?? throw new InvalidDataException("A snapshot entry has no path.");
-                if (entryPath.Length == 0 || entryPath.StartsWith("/", StringComparison.Ordinal) || entryPath.Split('/').Any(s => s == ".." || s == "."))
-                {
-                    throw new InvalidDataException($"The snapshot entry '{entryPath}' has an unsafe path.");
-                }
-
-                entries.Add(new SnapshotEntry(
-                    entryPath,
-                    file.GetProperty("size").GetInt64(),
-                    DateTime.Parse(file.GetProperty("modifiedUtc").GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime(),
-                    file.GetProperty("hash").GetString() ?? string.Empty));
-            }
-
-            var label = root.TryGetProperty("label", out var l) ? l.GetString() ?? string.Empty : string.Empty;
-            var created = root.TryGetProperty("createdUtc", out var c) && c.GetString() is { } text
-                ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime()
-                : DateTime.MinValue;
-            return new FolderSnapshot(label, created, entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToList());
+            return Parse(data);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             throw new InvalidDataException("The file is not a readable DiffRapid folder snapshot: " + ex.Message, ex);
         }
+    }
+
+    // Walks the JSON token by token: nothing is indexed up front, parts this format does not use are skipped without
+    // being kept, and the entry count, path length and nesting are checked as they are met.
+    private static FolderSnapshot Parse(byte[] data)
+    {
+        var reader = new Utf8JsonReader(data, new JsonReaderOptions { MaxDepth = 16 });
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new InvalidDataException("The file is not a DiffRapid folder snapshot.");
+        }
+
+        int? version = null;
+        var label = string.Empty;
+        var created = DateTime.MinValue;
+        List<SnapshotEntry>? entries = null;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            var name = reader.GetString();
+            reader.Read();
+            switch (name)
+            {
+                case "version" when reader.TokenType == JsonTokenType.Number:
+                    version = reader.GetInt32();
+                    if (version != FormatVersion)
+                    {
+                        throw new InvalidDataException($"The snapshot is format version {version}; this DiffRapid reads version {FormatVersion}.");
+                    }
+
+                    break;
+                case "label" when reader.TokenType == JsonTokenType.String:
+                    label = reader.GetString() ?? string.Empty;
+                    break;
+                case "createdUtc" when reader.TokenType == JsonTokenType.String:
+                    created = DateTime.Parse(reader.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime();
+                    break;
+                case "files" when reader.TokenType == JsonTokenType.StartArray:
+                    entries = ReadEntries(ref reader);
+                    break;
+                default:
+                    reader.Skip();
+                    break;
+            }
+        }
+
+        if (version is null)
+        {
+            throw new InvalidDataException("The file is not a DiffRapid folder snapshot.");
+        }
+
+        if (entries is null)
+        {
+            throw new InvalidDataException("The snapshot has no list of files.");
+        }
+
+        return new FolderSnapshot(label, created, entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToList());
+    }
+
+    private static List<SnapshotEntry> ReadEntries(ref Utf8JsonReader reader)
+    {
+        var entries = new List<SnapshotEntry>();
+        while (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
+        {
+            if (entries.Count >= MaxEntries)
+            {
+                throw new InvalidDataException($"The snapshot lists more than {MaxEntries} files.");
+            }
+
+            string? path = null, hash = null, modified = null;
+            long? size = null;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var field = reader.GetString();
+                reader.Read();
+                switch (field)
+                {
+                    case "path" when reader.TokenType == JsonTokenType.String:
+                        path = reader.GetString();
+                        break;
+                    case "hash" when reader.TokenType == JsonTokenType.String:
+                        hash = reader.GetString();
+                        break;
+                    case "modifiedUtc" when reader.TokenType == JsonTokenType.String:
+                        modified = reader.GetString();
+                        break;
+                    case "size" when reader.TokenType == JsonTokenType.Number:
+                        size = reader.GetInt64();
+                        break;
+                    default:
+                        reader.Skip();
+                        break;
+                }
+            }
+
+            if (path is null || size is null || modified is null)
+            {
+                throw new InvalidDataException("A snapshot entry is missing its path, size or time.");
+            }
+
+            if (path.Length == 0 || path.Length > MaxPathLength || path.StartsWith("/", StringComparison.Ordinal) || path.Split('/').Any(s => s == ".." || s == "."))
+            {
+                throw new InvalidDataException($"The snapshot entry '{(path.Length > 80 ? path.Substring(0, 80) + "…" : path)}' has an unsafe path.");
+            }
+
+            entries.Add(new SnapshotEntry(
+                path,
+                size.Value,
+                DateTime.Parse(modified, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime(),
+                hash ?? string.Empty));
+        }
+
+        return entries;
     }
 
     private static string RequireFolder(string folder)
@@ -235,9 +309,29 @@ public sealed class FolderSnapshot
 
     private static string Hex(ulong hash) => hash.ToString("x16", CultureInfo.InvariantCulture);
 
+    // True when the options leave the recorded path out of the comparison: the file itself, or a folder above it.
+    private static bool IsFilteredOut(Func<string, bool, bool> filtered, string path, bool recursive)
+    {
+        var parts = path.Split('/');
+        var prefix = string.Empty;
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            prefix = prefix.Length == 0 ? parts[i] : prefix + "/" + parts[i];
+            if (!recursive || filtered(prefix, true))
+            {
+                return true;
+            }
+        }
+
+        return filtered(path, false);
+    }
+
+    // An empty file needs no reading, and a file that reports no length (a named pipe, a device) is never opened, since
+    // opening a pipe nobody writes to would block without ever seeing the cancellation token.
+    private static string HashOf(FileInfo info, CancellationToken cancellationToken) =>
+        Hex(info.Length == 0 ? XxHash64.Compute(new byte[0]) : XxHash64.ComputeFile(info.FullName, cancellationToken));
     // The files a folder comparison would visit, in path order; folders and files the options leave out are skipped,
-    // and links (which could lead outside the folder) are not followed.
-    private static IEnumerable<(string Relative, FileInfo Info)> Enumerate(string root, FolderCompareOptions options, CancellationToken cancellationToken)
+    private static Func<string, bool, bool> CreateFilter(FolderCompareOptions options)
     {
         var includeFiles = FolderComparer.Mask.CompileAll(options.IncludeFiles, options.CaseSensitive);
         var excludeFiles = FolderComparer.Mask.CompileAll(options.ExcludeFiles, options.CaseSensitive);
@@ -245,7 +339,7 @@ public sealed class FolderSnapshot
         var excludeFolders = FolderComparer.Mask.CompileAll(options.ExcludeFolders, options.CaseSensitive);
         var names = options.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
-        bool Filtered(string relative, bool isFolder)
+        return (relative, isFolder) =>
         {
             var name = relative.Substring(relative.LastIndexOf('/') + 1);
             if (options.Filter is { } filter && !(isFolder ? filter.IsFolderIncluded(relative) : filter.IsFileIncluded(name)))
@@ -261,7 +355,14 @@ public sealed class FolderSnapshot
             var include = isFolder ? includeFolders : includeFiles;
             var exclude = isFolder ? excludeFolders : excludeFiles;
             return (include.Length != 0 && !include.Any(m => m.Matches(relative, name))) || exclude.Any(m => m.Matches(relative, name));
-        }
+        };
+    }
+
+    // The files a folder comparison would visit, in path order; folders and files the options leave out are skipped,
+    // and links (which could lead outside the folder) are not followed.
+    private static IEnumerable<(string Relative, FileInfo Info)> Enumerate(string root, FolderCompareOptions options, CancellationToken cancellationToken)
+    {
+        var filtered = CreateFilter(options);
 
         var pending = new Stack<(string Full, string Relative)>();
         pending.Push((root, string.Empty));
@@ -281,12 +382,12 @@ public sealed class FolderSnapshot
                 var childRelative = relative.Length == 0 ? child.Name : relative + "/" + child.Name;
                 if (child is DirectoryInfo folder)
                 {
-                    if (options.Recursive && !Filtered(childRelative, isFolder: true))
+                    if (options.Recursive && !filtered(childRelative, true))
                     {
                         pending.Push((folder.FullName, childRelative));
                     }
                 }
-                else if (child is FileInfo file && !Filtered(childRelative, isFolder: false))
+                else if (child is FileInfo file && !filtered(childRelative, false))
                 {
                     files.Add((childRelative, file));
                 }

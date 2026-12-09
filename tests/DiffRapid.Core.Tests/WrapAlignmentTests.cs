@@ -84,3 +84,28 @@ public class WrapAlignmentThreeSideTests
         Assert.Equal(new[] { 0, 1, 5 }, Enumerable.Range(0, 3).Select(wrap.RowStart));
     }
 }
+
+public class WrapAlignmentIndexTests
+{
+    [Fact]
+    public void Row_starts_and_lookups_match_a_plain_sum_after_many_changes()
+    {
+        var rows = 1000;
+        var alignment = new DiffRapid.VisualStudio.Editor.WrapAlignment(rows);
+        var random = new Random(7);
+        for (var i = 0; i < 3000; i++)
+        {
+            alignment.Record(random.Next(2), random.Next(rows), random.Next(0, 6));
+        }
+
+        var start = 0;
+        for (var row = 0; row < rows; row++)
+        {
+            Assert.Equal(start, alignment.RowStart(row));
+            Assert.Equal(row, alignment.RowAt(start + 0.25));
+            start += alignment.Effective(row);
+        }
+
+        Assert.Equal(start, alignment.RowStart(rows));
+    }
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -152,22 +153,38 @@ public static class FolderStaging
     {
         var temporaryRoot = System.IO.Path.Combine(temporaryParent, "DiffRapid-" + Guid.NewGuid().ToString("N"));
         var contents = System.IO.Path.Combine(temporaryRoot, "x");
+        PrivateDirectory.Create(temporaryRoot);
         Directory.CreateDirectory(contents);
         try
         {
             using var archive = ZipReadBudget.Open(stream);
             var budget = new ZipReadBudget(MaxEntryBytes, MaxTotalBytes);
             var root = System.IO.Path.GetFullPath(contents);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in ZipReadBudget.Entries(archive))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var name = entry.FullName.Replace('\\', '/');
                 if (name.EndsWith("/", StringComparison.Ordinal))
                 {
+                    // An explicit folder entry becomes an (empty) folder, so a folder that exists only there still shows.
+                    var folderName = name.TrimEnd('/');
+                    if (folderName.Length > 0)
+                    {
+                        CheckSegments(folderName);
+                        Directory.CreateDirectory(SafeTarget(root, folderName));
+                    }
+
                     continue;
                 }
 
+                CheckSegments(name);
                 var target = SafeTarget(root, name);
+                if (!seen.Add(target))
+                {
+                    throw new InvalidDataException($"The archive has two entries that share one file name here (differing only in case): '{name}'.");
+                }
+
                 // Every entry becomes a regular file, so a link entry is written as a small file holding its target
                 // text; nothing is ever created as a link.
                 var bytes = budget.Read(entry, cancellationToken)
@@ -195,6 +212,33 @@ public static class FolderStaging
             }
 
             throw;
+        }
+    }
+
+    private const int MaxPathSegments = 64;
+    private static readonly string[] ReservedNames =
+    {
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    // Names Windows would rewrite or treat as devices, and paths deep enough to be a way to create huge directory trees.
+    private static void CheckSegments(string name)
+    {
+        var segments = name.Split('/');
+        if (segments.Length > MaxPathSegments)
+        {
+            throw new InvalidDataException($"The archive entry '{name}' is nested more than {MaxPathSegments} folders deep.");
+        }
+
+        foreach (var segment in segments)
+        {
+            var stem = segment.Contains(".") ? segment.Substring(0, segment.IndexOf('.')) : segment;
+            if (segment.Length == 0 || segment.EndsWith(".", StringComparison.Ordinal) || segment.EndsWith(" ", StringComparison.Ordinal)
+                || Array.Exists(ReservedNames, r => string.Equals(r, stem.TrimEnd(' '), StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException($"The archive entry '{name}' has a name this system cannot store safely.");
+            }
         }
     }
 

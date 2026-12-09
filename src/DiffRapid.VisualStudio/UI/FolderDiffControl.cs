@@ -174,6 +174,48 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     {
     }
 
+    // Comparisons opened from this one read files out of the staged folders (an archive or revision unpacked to a temporary
+    // folder), so the folders are deleted only when this control is closed and none of those comparisons is still open.
+    private readonly object _holdsLock = new();
+    private int _holds;
+    private bool _stagedFreed;
+
+    private void RetainStaged()
+    {
+        lock (_holdsLock)
+        {
+            _holds++;
+        }
+    }
+
+    private void ReleaseStaged()
+    {
+        lock (_holdsLock)
+        {
+            _holds--;
+        }
+
+        FreeStagedIfUnused();
+    }
+
+    private void FreeStagedIfUnused()
+    {
+        lock (_holdsLock)
+        {
+            if (!_disposed || _holds > 0 || _stagedFreed)
+            {
+                return;
+            }
+
+            _stagedFreed = true;
+        }
+
+        foreach (var staged in _staged)
+        {
+            staged.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -184,10 +226,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _disposed = true;
         _flushTimer.Stop();
         _scanCancellation?.Cancel();
-        foreach (var staged in _staged)
-        {
-            staged.Dispose();
-        }
+        FreeStagedIfUnused();
     }
 
     private FrameworkElement BuildToolbar()
@@ -932,6 +971,16 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
 
         public string CurrentPath { get; }
 
+        private int _released;
+
+        public void Released()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _released, 1) == 0 && _owner._staged.Count > 0)
+            {
+                _owner.ReleaseStaged();
+            }
+        }
+
         private static bool IsComparable(FolderCompareItem item) =>
             item.Kind == FolderItemKind.File && item.Status == FolderCompareStatus.Different;
 
@@ -1021,8 +1070,21 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
             {
                 if (paired || (row.Item.Left.Exists && row.Item.Right.Exists))
                 {
+                    if (_staged.Count > 0)
+                    {
+                        RetainStaged();
+                    }
+
                     _package.RegisterStepper(left, right, new FileStepper(this, row.Item.RelativePath));
-                    await _package.OpenComparisonAsync(left, right);
+                    try
+                    {
+                        await _package.OpenComparisonAsync(left, right);
+                    }
+                    finally
+                    {
+                        _package.DiscardStepper(left, right);
+                    }
+
                 }
                 else
                 {

@@ -54,7 +54,7 @@ internal static partial class Program
         ["hex"] = new(["resync", "summary"], ["bytes-per-line", "context"]),
         ["image"] = new(["ignore-alpha"], ["tolerance", "diff-out", "max-offset"]),
         ["resolve"] = new(["structural"], ["output"]),
-        ["run"] = new(["dry-run"], ["set"]),
+        ["run"] = new(["dry-run", "trust"], ["set"]),
         ["snapshot"] = new(["no-recurse", "json", "quick"], ["include", "exclude", "filter-file", "output"]),
         ["api"] = new(["breaking-only"], []),
         ["plugins"] = new([], []),
