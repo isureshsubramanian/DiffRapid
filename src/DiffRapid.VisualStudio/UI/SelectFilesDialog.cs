@@ -215,7 +215,7 @@ internal sealed class SelectFilesDialog : DialogWindow
 
     private static string Normalize(string path) => path.Trim().Trim('"');
 
-    private bool Exists(string path) => Folders ? Directory.Exists(path) : File.Exists(path);
+    private bool Exists(string path) => Folders ? Directory.Exists(path) || DiffRapid.Core.Folders.FolderStaging.IsArchive(path) : File.Exists(path);
 
     private void AddRow(Grid grid, int row, string label, TextBox box, string browseTitle)
     {

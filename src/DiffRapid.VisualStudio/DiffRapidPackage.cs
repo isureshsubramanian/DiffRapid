@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using DiffRapid.Core.Folders;
 using DiffRapid.Core.Plugins;
 using DiffRapid.VisualStudio.Commands;
 using DiffRapid.VisualStudio.Options;
@@ -393,7 +394,29 @@ public sealed class DiffRapidPackage : AsyncPackage
     public Task OpenFolderComparisonAsync(string leftPath, string rightPath) =>
         OpenDocumentAsync(
             "Loading the folder comparison",
-            async () => new FolderDiffControl(this, leftPath, rightPath, (await DiffRapidSettings.ReadAsync(this)).Folder),
+            async () =>
+            {
+                // An archive (.zip, .nupkg, .vsix …) is unpacked to a temporary folder, read-only, for the life of the view.
+                var staged = new List<IDisposable>();
+                try
+                {
+                    var left = await Task.Run(() => FolderStaging.Open(leftPath, DisposalToken));
+                    staged.Add(left);
+                    var right = await Task.Run(() => FolderStaging.Open(rightPath, DisposalToken));
+                    staged.Add(right);
+                    var archive = FolderStaging.IsArchive(leftPath) || FolderStaging.IsArchive(rightPath);
+                    return new FolderDiffControl(this, left.Path, right.Path, (await DiffRapidSettings.ReadAsync(this)).Folder, archive ? staged : null);
+                }
+                catch
+                {
+                    foreach (var item in staged)
+                    {
+                        item.Dispose();
+                    }
+
+                    throw;
+                }
+            },
             FolderName(leftPath) + " ↔ " + FolderName(rightPath),
             hostsEditors: false);
 

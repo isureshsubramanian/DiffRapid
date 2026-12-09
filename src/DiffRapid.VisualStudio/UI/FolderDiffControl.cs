@@ -59,6 +59,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     };
 
     private readonly DiffRapidPackage _package;
+
+    // Unpacked archives or revisions this view reads from; they are read-only and deleted when the view closes.
+    private readonly IReadOnlyList<IDisposable> _staged;
     private readonly string _leftRoot;
     private readonly string _rightRoot;
     private readonly ConcurrentQueue<FolderCompareItem> _pending = new();
@@ -98,9 +101,10 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private ViewState? _restoreAfterScan;
     private bool _disposed;
 
-    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options)
+    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options, IReadOnlyList<IDisposable>? staged = null)
     {
         _package = package;
+        _staged = staged ?? Array.Empty<IDisposable>();
         _leftRoot = Path.GetFullPath(leftRoot);
         _rightRoot = Path.GetFullPath(rightRoot);
         _baseOptions = options;
@@ -169,6 +173,10 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _disposed = true;
         _flushTimer.Stop();
         _scanCancellation?.Cancel();
+        foreach (var staged in _staged)
+        {
+            staged.Dispose();
+        }
     }
 
     private FrameworkElement BuildToolbar()
@@ -517,6 +525,10 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         }
 
         _scanCancellation?.Cancel();
+        foreach (var staged in _staged)
+        {
+            staged.Dispose();
+        }
         var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         while (_pending.TryDequeue(out _))
@@ -1574,6 +1586,12 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     // Runs a copy or delete off the UI thread, logs per-item failures, then compares again and reports.
     private void RunFileOperation(string busyText, Func<CancellationToken, IReadOnlyList<string>> work, string verb, Func<int, string> outcome)
     {
+        if (_staged.Count > 0)
+        {
+            _position.Text = "An archive is read-only, so copy and delete are not available";
+            return;
+        }
+
         _busy = true;
         UpdateActionButtons();
         _position.Text = busyText;
