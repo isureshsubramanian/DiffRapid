@@ -62,6 +62,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
 
     // Unpacked archives or revisions this view reads from; they are read-only and deleted when the view closes.
     private readonly IReadOnlyList<IDisposable> _staged;
+    // What the headers show for a side that is an archive or a revision (its unpacked folder is a temporary path).
+    private readonly string? _leftLabel;
+    private readonly string? _rightLabel;
     private readonly string _leftRoot;
     private readonly string _rightRoot;
     private readonly ConcurrentQueue<FolderCompareItem> _pending = new();
@@ -104,9 +107,11 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private ViewState? _restoreAfterScan;
     private bool _disposed;
 
-    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options, IReadOnlyList<IDisposable>? staged = null)
+    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options, IReadOnlyList<IDisposable>? staged = null, string? leftLabel = null, string? rightLabel = null)
     {
         _package = package;
+        _leftLabel = leftLabel;
+        _rightLabel = rightLabel;
         _staged = staged ?? Array.Empty<IDisposable>();
         _leftRoot = Path.GetFullPath(leftRoot);
         _rightRoot = Path.GetFullPath(rightRoot);
@@ -325,8 +330,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = RootLabel("LEFT", _leftRoot, DiffTheme.RemovedBrush);
-        var right = RootLabel("RIGHT", _rightRoot, DiffTheme.AddedBrush);
+        var left = RootLabel("LEFT", _leftLabel ?? _leftRoot, DiffTheme.RemovedBrush);
+        var right = RootLabel("RIGHT", _rightLabel ?? _rightRoot, DiffTheme.AddedBrush);
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
         grid.Children.Add(right);
