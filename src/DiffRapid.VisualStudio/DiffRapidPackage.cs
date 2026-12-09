@@ -58,6 +58,31 @@ public sealed class DiffRapidPackage : AsyncPackage
     /// two Excel workbooks in the table view, and other binary files (except .NET assemblies, compared by their API) in the hex view;
     /// everything else opens as text (see <see cref="OpenTextComparisonAsync"/>).
     /// </summary>
+    private readonly System.Collections.Generic.Dictionary<(string, string), UI.IChangedFileStepper> _steppers = new();
+
+    /// <summary>Remembers that the comparison about to open for these two files came from a folder comparison.</summary>
+    internal void RegisterStepper(string leftPath, string rightPath, UI.IChangedFileStepper stepper)
+    {
+        lock (_steppers)
+        {
+            _steppers[(Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant())] = stepper;
+        }
+    }
+
+    private UI.IChangedFileStepper? TakeStepper(string leftPath, string rightPath)
+    {
+        lock (_steppers)
+        {
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            if (_steppers.TryGetValue(key, out var stepper))
+            {
+                _steppers.Remove(key);
+            }
+
+            return stepper;
+        }
+    }
+
     public async Task OpenComparisonAsync(string leftPath, string rightPath)
     {
         if (IsImageFile(leftPath) && IsImageFile(rightPath))
@@ -143,6 +168,7 @@ public sealed class DiffRapidPackage : AsyncPackage
                     control.LeftLabel = SourceLabel(leftPath, left);
                     control.RightLabel = SourceLabel(rightPath, right);
                     control.MarkExtracted(left: control.LeftLabel is not null, right: control.RightLabel is not null);
+                    control.AttachStepper(TakeStepper(leftPath, rightPath));
                     return control;
                 }
                 catch
@@ -191,6 +217,7 @@ public sealed class DiffRapidPackage : AsyncPackage
                 control.LeftLabel = SourceLabel(leftPath, left.Path);
                 control.RightLabel = SourceLabel(rightPath, right.Path);
                 control.MarkExtracted(left: true, right: true);
+                control.AttachStepper(TakeStepper(leftPath, rightPath));
                 return control;
             },
             Path.GetFileName(leftPath) + " ↔ " + Path.GetFileName(rightPath) + " (" + steps + ")",

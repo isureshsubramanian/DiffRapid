@@ -85,6 +85,10 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private WrapAlignment? _wrap;
     private bool _wrapRelayoutQueued;
 
+    // Set when this comparison was opened from a folder comparison: buttons to move to the next changed file.
+    private readonly StackPanel _stepButtons = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+    private IChangedFileStepper? _stepper;
+
     // The tab "Compare structure" opened, the canonical text it shows, and whether it is still being opened.
     private IVsWindowFrame? _structureFrame;
     private string? _structureKey;
@@ -202,6 +206,34 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         return control;
     }
 
+    /// <summary>Shows buttons that open the next or previous changed file of the folder comparison this one came from.</summary>
+    internal void AttachStepper(IChangedFileStepper? stepper)
+    {
+        _stepper = stepper;
+        _stepButtons.Children.Clear();
+        if (stepper is null)
+        {
+            _stepButtons.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _stepButtons.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.GoToPrevious), "Open the previous changed file of the folder comparison", () => StepFile(-1)));
+        _stepButtons.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.GoToNext), "Open the next changed file of the folder comparison", () => StepFile(+1)));
+        _stepButtons.Children.Add(DiffTheme.Separator());
+        _stepButtons.Visibility = Visibility.Visible;
+    }
+
+    private void StepFile(int direction)
+    {
+        if (_stepper is not { } stepper || !stepper.CanStep(direction))
+        {
+            _position.Text = "There is no other changed file in the folder comparison";
+            return;
+        }
+
+        _package.JoinableTaskFactory.RunAsync(() => stepper.StepAsync(direction)).FileAndForget("DiffRapid/StepFile");
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -261,6 +293,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.Filter, "Plugins"), "Compare the files after an unpacker or prediffers, such as PrettifyJson or SortLines, have transformed them", CompareWithPlugins));
         summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.IntellisenseLightBulb, "Explain"), "Ask the AI service set up in Tools > Options > DiffRapid > AI to explain these differences, risky changes first", Explain));
         summary.Children.Add(DiffTheme.Separator());
+        summary.Children.Add(_stepButtons);
         summary.Children.Add(_verdict);
         summary.Children.Add(_metrics);
         bar.Children.Add(summary);

@@ -894,6 +894,48 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         }
     }
 
+    // Steps from an open file comparison to the next or previous listed file that exists on both sides and differs.
+    private sealed class FileStepper : IChangedFileStepper
+    {
+        private readonly FolderDiffControl _owner;
+
+        public FileStepper(FolderDiffControl owner, string currentPath)
+        {
+            _owner = owner;
+            CurrentPath = currentPath;
+        }
+
+        public string CurrentPath { get; }
+
+        private static bool IsComparable(FolderCompareItem item) =>
+            item.Kind == FolderItemKind.File && item.Status == FolderCompareStatus.Different;
+
+        private int Find(int direction)
+        {
+            var items = _owner._rows.Select(r => r.Item).ToList();
+            var current = items.FindIndex(i => string.Equals(i.RelativePath, CurrentPath, StringComparison.OrdinalIgnoreCase));
+            var next = FolderChangeNavigator.Find(items, current, direction, wrap: true, IsComparable);
+            return next == current ? -1 : next;
+        }
+
+        public bool CanStep(int direction) => Find(direction) >= 0;
+
+        public async Task StepAsync(int direction)
+        {
+            await _owner._package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            var index = Find(direction);
+            if (index < 0)
+            {
+                return;
+            }
+
+            var row = _owner._rows[index];
+            _owner._list.SelectedItem = row;
+            _owner._list.ScrollIntoView(row);
+            _owner.Activate();
+        }
+    }
+
     // F8 and Shift+F8 step through the listed files that differ, wrapping at the ends. Files inside a collapsed
     // folder are not listed, so they are skipped until the folder is expanded.
     private void SelectChangedFile(int direction)
@@ -954,6 +996,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
             {
                 if (paired || (row.Item.Left.Exists && row.Item.Right.Exists))
                 {
+                    _package.RegisterStepper(left, right, new FileStepper(this, row.Item.RelativePath));
                     await _package.OpenComparisonAsync(left, right);
                 }
                 else
