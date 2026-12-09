@@ -29,6 +29,9 @@ internal static partial class Program
           diffrapid explain --conflicts <file-with-markers> --endpoint <URL> --model <name>
                          [--api-key-env <VAR>] [--azure-deployment <name> --api-version <version>] [--no-redact]
                          Sends redacted text to the configured endpoint; prints explanations or proposals without writing files.
+          diffrapid patch-view <patchfile> [--export <folder>]
+                         Lists the files a patch changes (+added -removed) without a target; --export writes each file's
+                         before/after text so the two can be compared.
           diffrapid apply <patchfile> [--dir <root>] [--reverse] [--fuzz <0..2>]
                           [--dry-run] [--ignore-whitespace]
           diffrapid dir <left> <right> [--method full|quick|binary|date|date-size|size|existence|hash]
@@ -166,6 +169,7 @@ internal static partial class Program
                 "patch" => RunPatch(parsed),
                 "explain" => await RunExplainAsync(args, Console.Out, cancellationToken: cancellationToken).ConfigureAwait(false),
                 "apply" => RunApply(parsed),
+                "patch-view" => RunPatchView(parsed),
                 "dir" => RunDirectory(parsed),
                 "dir3" => RunDirectory3(parsed),
                 "diff" => await RunDiffAsync(parsed, cancellationToken).ConfigureAwait(false),

@@ -36,6 +36,7 @@ internal static partial class Program
             new Dictionary<string, string> { ["api-key"] = "Read an API key from an environment variable using --api-key-env <VAR>." }),
 
         // For apply, --ignore-whitespace is a switch rather than the compare option that takes a mode.
+        ["patch-view"] = new([], ["export"]),
         ["apply"] = new(["reverse", "dry-run", "ignore-whitespace"], ["dir", "fuzz"]),
         ["dir"] = CommandSchema.Compare.With(["no-recurse", "json", "include-identical", "include-diffs", "renames"],
             ["method", "include", "exclude", "only", "filter-file", "report", "report-format", "similarity", "context",
