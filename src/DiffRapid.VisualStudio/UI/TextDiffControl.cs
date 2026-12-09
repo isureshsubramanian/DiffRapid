@@ -82,6 +82,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
     // Word wrap: the shared row heights that keep wrapped lines aligned, and whether a relayout is already queued.
     private bool _wordWrap;
+
+    // Review notes added with the Comment button; they go into exported reports.
+    private readonly System.Collections.Generic.List<ReviewComment> _comments = new();
     private WrapAlignment? _wrap;
     private bool _wrapRelayoutQueued;
 
@@ -324,6 +327,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         settings.Children.Add(DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; lines beside each other stay aligned", SetWordWrap, _wordWrap));
         settings.Children.Add(DiffTheme.CommandButton("Align lines", "Match the line the cursor is on in the left file with the line the cursor is on in the right file; the lines between matches are compared separately", AlignCursorLines));
         settings.Children.Add(_clearAlignment);
+        settings.Children.Add(DiffTheme.CommandButton("Comment", "Add a review note to the line the cursor is on; notes are included when you export a report", AddComment));
         settings.Children.Add(DiffTheme.Separator());
 
         settings.Children.Add(DiffTheme.Caption("ALGORITHM"));
@@ -413,6 +417,23 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _position.Text = $"Aligned line {left + 1} of the left file with line {right + 1} of the right file";
         UpdateOptions(_options with { Anchors = anchors });
         _clearAlignment.Visibility = Visibility.Visible;
+    }
+
+    // The note goes on the pane that has the keyboard focus (the right one when neither has it).
+    private void AddComment()
+    {
+        var left = _left.View.VisualElement.IsKeyboardFocusWithin;
+        var view = left ? _left.View : _right.View;
+        var line = view.Caret.Position.BufferPosition.GetContainingLine().LineNumber + 1;
+        var side = left ? ReviewSide.Left : ReviewSide.Right;
+        var dialog = new NoteDialog("Add a review comment", $"A note on line {line} of the {(left ? "left" : "right")} file, saved with exported reports.");
+        if (dialog.ShowModal() != true)
+        {
+            return;
+        }
+
+        _comments.Add(new ReviewComment(side, line, dialog.Note));
+        _position.Text = $"Comment added ({_comments.Count} in the next report)";
     }
 
     private void ClearAlignment()
@@ -686,6 +707,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             RightLabel = rightLabel,
             Title = leftName + " ↔ " + rightName,
             GeneratedAt = DateTimeOffset.Now,
+            Comments = _comments.ToList(),
         };
 
         _position.Text = "Saving the report…";

@@ -83,6 +83,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private readonly Button _deleteRight;
     private readonly Button _exportReport;
     private readonly Button _createPatch;
+    private readonly Button _saveSnapshot;
+    private readonly Button _checkSnapshot;
     private readonly Button _sync;
     private readonly TextBox _search = new() { Width = 220, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Show only paths containing this text" };
     private readonly TextBlock _verdict = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 0) };
@@ -136,6 +138,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _createPatch.IsEnabled = false;
         _sync = DiffTheme.CommandButton(IconLabel(KnownMonikers.Sync, "Sync"), "Synchronize the folders: mirror one side onto the other or copy newer files, with a preview first", Synchronize);
         _sync.IsEnabled = false;
+        _saveSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save snapshot"), "Save a manifest (path, size, time, hash) of the right folder, to compare it with later", SaveSnapshot);
+        _checkSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.OpenFolder, "Check snapshot"), "Compare the right folder with a saved snapshot and report what changed", CheckSnapshot);
 
         var toolbar = BuildToolbar();
         SetDock(toolbar, Dock.Top);
@@ -193,6 +197,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         summary.Children.Add(_exportReport);
         summary.Children.Add(_createPatch);
         summary.Children.Add(_sync);
+        summary.Children.Add(_saveSnapshot);
+        summary.Children.Add(_checkSnapshot);
         summary.Children.Add(DiffTheme.Separator());
         summary.Children.Add(_verdict);
         bar.Children.Add(summary);
@@ -1251,6 +1257,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _exportReport.IsEnabled = !_scanning && !_busy && _result is not null;
         _createPatch.IsEnabled = _exportReport.IsEnabled;
         _sync.IsEnabled = _exportReport.IsEnabled;
+        _saveSnapshot.IsEnabled = _exportReport.IsEnabled;
+        _checkSnapshot.IsEnabled = _exportReport.IsEnabled;
     }
 
     // Saves the last completed comparison as a report; the save dialog's file type picks the format and rows.
@@ -1313,6 +1321,65 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 return $"Saved the report to {path}";
             },
             html ? () => OpenReport(path) : null);
+    }
+
+    private void SaveSnapshot()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save a snapshot of the right folder",
+            FileName = UiText.SafeFileName(FolderName(_rightRoot) + " snapshot"),
+            Filter = "DiffRapid snapshot (*.json)|*.json",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var path = dialog.FileName;
+        var root = _rightRoot;
+        var options = _baseOptions;
+        RunExport(
+            "Saving the snapshot…",
+            "Could not save the snapshot: ",
+            () =>
+            {
+                var snapshot = FolderSnapshot.Create(root, options, _package.DisposalToken);
+                snapshot.Save(path);
+                return $"Saved a snapshot of {snapshot.Entries.Count:N0} files to {path}";
+            });
+    }
+
+    private void CheckSnapshot()
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a snapshot", Filter = "DiffRapid snapshot (*.json)|*.json", CheckFileExists = true };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var path = dialog.FileName;
+        var root = _rightRoot;
+        var options = _baseOptions;
+        RunExport(
+            "Comparing with the snapshot…",
+            "Could not compare with the snapshot: ",
+            () =>
+            {
+                var comparison = FolderSnapshot.Load(path).Compare(root, options, cancellationToken: _package.DisposalToken);
+                if (comparison.AreEqual)
+                {
+                    return $"The folder matches the snapshot ({comparison.IdenticalCount:N0} files)";
+                }
+
+                var changed = comparison.Changes.Count(c => c.Status == FolderCompareStatus.Different);
+                var removed = comparison.Changes.Count(c => c.Status == FolderCompareStatus.LeftOnly);
+                var added = comparison.Changes.Count(c => c.Status == FolderCompareStatus.RightOnly);
+                var first = string.Join(", ", comparison.Changes.Take(3).Select(c => c.Path));
+                return $"Since the snapshot: {changed:N0} changed, {added:N0} added, {removed:N0} removed (for example {first})";
+            });
     }
 
     private void OpenReport(string path)
