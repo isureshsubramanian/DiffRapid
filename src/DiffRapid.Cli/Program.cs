@@ -74,6 +74,9 @@ internal static partial class Program
                          Compares CSV/TSV/delimited files by row and cell; columns are header names or numbers from 1.
           diffrapid hex <left> <right> [--resync] [--bytes-per-line 8|16|32] [--context <n>] [--summary]
                          Binary compare shown as hex; --resync finds insertions and deletions (up to 64 MB).
+          diffrapid run <recipe.json> [--set name=value] [--dry-run]
+                         Runs the commands listed in a JSON recipe (steps of {"run": [...], "expect": [0,1]}); ${name},
+                         ${env:NAME} and ${recipeDir} expand; relative paths are relative to the recipe. Exit: the worst step.
           diffrapid snapshot create <folder> -o <file> [--include <glob>] [--exclude <glob>] [--filter-file <path>] [--no-recurse]
           diffrapid snapshot compare <snapshot> <folder> [--quick] [--json] [--include ...] [--exclude ...]
                          Saves a manifest (path, size, time, xxHash64) of a folder and later compares the folder with it;
@@ -175,6 +178,7 @@ internal static partial class Program
                 "image" => RunImage(parsed),
                 "resolve" => RunResolve(parsed),
                 "snapshot" => RunSnapshot(parsed, cancellationToken),
+                "run" => await RunRecipeAsync(parsed, cancellationToken).ConfigureAwait(false),
                 "api" => RunApi(parsed),
                 "plugins" => RunPlugins(parsed),
                 "struct" => RunStructured(parsed),
