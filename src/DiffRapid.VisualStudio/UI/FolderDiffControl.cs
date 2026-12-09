@@ -192,6 +192,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         var summary = new StackPanel { Orientation = Orientation.Horizontal };
         summary.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.Refresh), "Compare again (F5)", StartScan));
         summary.Children.Add(DiffTheme.Separator());
+        summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.GoToPrevious, "Previous"), "Select the previous changed file (Shift+F8, or Shift+fn+F8 on a Mac keyboard)", () => SelectChangedFile(-1)));
+        summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.GoToNext, "Next"), "Select the next changed file (F8, or fn+F8 on a Mac keyboard)", () => SelectChangedFile(+1)));
+        summary.Children.Add(DiffTheme.Separator());
         summary.Children.Add(_copyToLeft);
         summary.Children.Add(_copyToRight);
         summary.Children.Add(_deleteLeft);
