@@ -60,3 +60,55 @@ public sealed class PatchViewExportTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_root)!, "evil.txt")));
     }
 }
+
+public class PatchHeaderSafetyTests
+{
+    [Fact]
+    public void An_unterminated_quoted_path_full_of_backslashes_is_parsed_quickly()
+    {
+        var header = "diff --git \"" + new string((char)92, 60) + "\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-a\n+b\n";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var patch = Patch.Parse(header);
+        watch.Stop();
+        Assert.True(watch.ElapsedMilliseconds < 3000, $"Parsing took {watch.ElapsedMilliseconds} ms");
+        Assert.NotNull(patch);
+    }
+}
+
+public class PatchViewFidelityTests
+{
+    [Fact]
+    public void A_change_that_only_adds_the_final_newline_still_differs()
+    {
+        var patch = Patch.Parse("--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-hello\n\\ No newline at end of file\n+hello\n");
+        var view = Assert.Single(PatchView.Build(patch));
+        Assert.Equal("hello", view.Before);
+        Assert.Equal("hello\n", view.After);
+    }
+
+    [Fact]
+    public void Exported_files_with_clashing_names_never_overwrite_each_other()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "diffrapid-export-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var views = new[]
+            {
+                new PatchFileView("3-a.txt", "b0", "a0", 1, 1, false),
+                new PatchFileView("a.txt", "b1", "a1", 1, 1, false),
+                new PatchFileView("a.txt", "b2", "a2", 1, 1, false),
+            };
+            var export = PatchView.Export(views, folder);
+            Assert.Equal(3, export.Files.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            var texts = export.Files.Select(f => File.ReadAllText(Path.Combine(export.AfterFolder, f.Replace('/', Path.DirectorySeparatorChar)))).OrderBy(t => t).ToArray();
+            Assert.Equal(new[] { "a0", "a1", "a2" }, texts);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+    }
+}

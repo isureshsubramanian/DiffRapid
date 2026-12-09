@@ -76,10 +76,25 @@ public sealed class CSharpConflictResolver : IStructuralConflictResolver
                 return null;
             }
 
-            items.Add(new Item(trimmed, raw.TrimEnd('\r', '\n') + ending));
+            items.Add(new Item(UsingKey(trimmed), raw.TrimEnd('\r', '\n') + ending));
         }
 
         return UniqueKeys(items) ? items : null;
+    }
+
+    // An alias directive ("using Id = System.Int32;") is identified by its alias, so two sides that give the same alias
+    // different targets are two edits of one item (left unresolved), not two additions that would declare the alias
+    // twice. Every other directive is identified by its whole line.
+    private static string UsingKey(string directive)
+    {
+        var equals = directive.IndexOf('=');
+        if (equals < 0)
+        {
+            return directive;
+        }
+
+        var name = directive.Substring("using ".Length, equals - "using ".Length).Trim();
+        return name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c == '_') ? "using alias " + name : directive;
     }
 
     private static List<Item>? ParseMembers(string text, string ending)

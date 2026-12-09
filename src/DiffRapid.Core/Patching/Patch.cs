@@ -34,7 +34,10 @@ public sealed record FilePatch(string? OldPath, string? NewPath, IReadOnlyList<P
 public sealed record Patch(IReadOnlyList<FilePatch> Files)
 {
     private static readonly Regex HunkHeader = new(@"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$", RegexOptions.Compiled);
-    private static readonly Regex GitHeader = new("^diff --git (\"(?:\\\\.|[^\"])*\"|a/.*?) (\"(?:\\\\.|[^\"])*\"|b/.*)$", RegexOptions.Compiled);
+    // A quoted path is a run of escapes or characters other than a quote and a backslash, so every input has one way
+    // to match (a character class that also accepted a backslash made an unterminated quote backtrack exponentially),
+    // and the match is cut off after a second whatever else happens.
+    private static readonly Regex GitHeader = new("^diff --git (\"(?:\\\\.|[^\"\\\\])*\"|a/.*?) (\"(?:\\\\.|[^\"\\\\])*\"|b/.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     /// <summary>Parses plain unified diffs and git text diffs.</summary>
     public static Patch Parse(string text)
@@ -59,7 +62,17 @@ public sealed record Patch(IReadOnlyList<FilePatch> Files)
 
     private static void ParseGitHeader(TextDocument input, ref int index, List<FilePatch> files)
     {
-        var paths = GitHeader.Match(input[index].Content);
+        Match paths;
+        try
+        {
+            paths = GitHeader.Match(input[index].Content);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // A header too tangled to read has no usable paths; the --- and +++ lines still name the files.
+            paths = Match.Empty;
+        }
+
         var end = index + 1;
         var binary = false;
         var added = false;

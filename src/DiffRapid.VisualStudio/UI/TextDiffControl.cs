@@ -603,7 +603,14 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         // Re-wrapping and re-indenting do not matter where layout carries no meaning; in Python, YAML and the like it does.
         var layoutMatters = ReferenceEquals(syntax, CommentSyntax.Hash) && extension is not (".ps1" or ".psm1" or ".sh" or ".r" or ".pl");
-        var rules = new ImportanceRules { Comments = syntax, WhitespaceIsUnimportant = !layoutMatters };
+        var rules = new ImportanceRules
+        {
+            Comments = syntax,
+            WhitespaceIsUnimportant = !layoutMatters,
+
+            // Code has string literals whose spaces matter; markup (XML, HTML) mixes prose and apostrophes.
+            WhitespaceInStringsMatters = !ReferenceEquals(syntax, CommentSyntax.Xml),
+        };
         return (result, cancellation) => ImportanceClassifier.Classify(result, rules, cancellation).Hunks
             .Where(h => h.Importance == Importance.Unimportant)
             .Select(h => h.HunkIndex);

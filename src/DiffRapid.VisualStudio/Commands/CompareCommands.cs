@@ -214,7 +214,7 @@ internal static class CompareCommands
             () =>
             {
                 var views = DiffRapid.Core.Patching.PatchView.Build(DiffRapid.Core.Patching.Patch.Parse(System.IO.File.ReadAllText(path)));
-                var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DiffRapid-patch-" + Guid.NewGuid().ToString("N"));
+                var folder = TemporaryFiles.NewFolder();
                 return DiffRapid.Core.Patching.PatchView.Export(views, folder);
             },
             package.DisposalToken);

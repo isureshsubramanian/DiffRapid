@@ -34,17 +34,19 @@ public static class PatchView
                 continue;
             }
 
+            // A second file with the same path gets a numbered name; the number is raised until the name is free, so
+            // an earlier file called "3-notes.txt" is never overwritten by the third "notes.txt".
             var relative = SafeRelativePath(views[i].DisplayPath, i + 1);
-            if (!used.Add(relative))
+            for (var attempt = 0; !used.Add(relative); attempt++)
             {
-                relative = $"{i + 1}-{relative}";
-                used.Add(relative);
+                relative = $"{i + 1}{(attempt == 0 ? string.Empty : "-" + attempt)}-{SafeRelativePath(views[i].DisplayPath, i + 1)}";
             }
 
             foreach (var (root, text) in new[] { (before, views[i].Before), (after, views[i].After) })
             {
                 var target = System.IO.Path.Combine(root, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+                RefuseLinks(root, target);
                 System.IO.File.WriteAllText(target, text, utf8);
             }
 
@@ -52,6 +54,20 @@ public static class PatchView
         }
 
         return new PatchExport(before, after, written);
+    }
+
+    // A symbolic link or junction in the destination (a file, or a folder between the root and the file) would send
+    // the write somewhere else, so the export stops instead of following it.
+    private static void RefuseLinks(string root, string target)
+    {
+        for (var path = target; path.Length > root.Length; path = System.IO.Path.GetDirectoryName(path)!)
+        {
+            if ((System.IO.File.Exists(path) || System.IO.Directory.Exists(path))
+                && (System.IO.File.GetAttributes(path) & System.IO.FileAttributes.ReparsePoint) != 0)
+            {
+                throw new System.IO.IOException($"'{path}' is a link; the export does not write through links.");
+            }
+        }
     }
 
     private static string SafeRelativePath(string path, int number)
@@ -107,7 +123,9 @@ public static class PatchView
 
                 foreach (var line in hunk.Lines)
                 {
-                    var text = line.Text + "\n";
+                    // A line the patch marks "No newline at end of file" keeps that, so a change that only adds the
+                    // final newline still shows as a change.
+                    var text = line.NoNewline ? line.Text : line.Text + "\n";
                     if (line.Kind != '+')
                     {
                         before.Append(text);

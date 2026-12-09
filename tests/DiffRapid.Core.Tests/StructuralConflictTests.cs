@@ -129,3 +129,27 @@ public class StructuralConflictTests
         Assert.Contains("void C()", session.ToText());
     }
 }
+
+public class StructuralUsingAliasTests
+{
+    private static readonly CSharpConflictResolver Resolver = new();
+
+    [Fact]
+    public void Two_different_targets_for_one_alias_are_left_unresolved()
+    {
+        Assert.Null(Resolver.TryResolve(
+            "using Id = System.Int32;\n",
+            "using Id = System.Int64;\n",
+            "using Id = System.Guid;\n"));
+    }
+
+    [Fact]
+    public void An_alias_changed_on_one_side_only_is_taken_and_other_usings_still_merge()
+    {
+        var merged = Resolver.TryResolve(
+            "using Id = System.Int32;\nusing System;\n",
+            "using Id = System.Int64;\nusing System;\n",
+            "using Id = System.Int32;\nusing System;\nusing System.Linq;\n");
+        Assert.Equal("using Id = System.Int64;\nusing System;\nusing System.Linq;\n", merged);
+    }
+}

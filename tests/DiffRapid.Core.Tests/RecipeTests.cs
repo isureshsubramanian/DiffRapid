@@ -83,6 +83,18 @@ public sealed class RecipeTests : IDisposable
         Assert.Contains("== after ==", result.Output);
     }
 
+    [Theory]
+    [InlineData("run")]
+    [InlineData("RUN")]
+    [InlineData("Mcp")]
+    public void A_recipe_cannot_run_a_recipe_or_the_server_whatever_the_case(string command)
+    {
+        var recipe = Recipe("{ \"steps\": [ { \"run\": [\"" + command + "\", \"x.json\"] } ] }");
+        var result = Cli("run", recipe);
+        Assert.Equal(2, result.Code);
+        Assert.Contains("cannot run", result.Output);
+    }
+
     [Fact]
     public void Dry_run_prints_the_expanded_commands_and_runs_nothing()
     {

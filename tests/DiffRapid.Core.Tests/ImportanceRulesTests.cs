@@ -239,3 +239,32 @@ public class ReformatAndCommentTests
         Assert.Equal(Importance.Important, hunk.Importance);
     }
 }
+
+public class ImportanceStringWhitespaceTests
+{
+    private static Importance Classify(string left, string right, bool stringsMatter)
+    {
+        var rules = new ImportanceRules { WhitespaceIsUnimportant = true, WhitespaceInStringsMatters = stringsMatter };
+        var result = ImportanceClassifier.Classify(TextComparer.Compare(TextDocument.Parse(left), TextDocument.Parse(right)), rules);
+        return Assert.Single(result.Hunks).Importance;
+    }
+
+    [Fact]
+    public void Whitespace_inside_a_string_is_a_real_change_when_strings_matter()
+    {
+        Assert.Equal(Importance.Important, Classify("const label = \"a b\";\n", "const label = \"ab\";\n", stringsMatter: true));
+        Assert.Equal(Importance.Important, Classify("x = 'a  b'\n", "x = 'a b'\n", stringsMatter: true));
+    }
+
+    [Fact]
+    public void Whitespace_outside_strings_stays_unimportant_even_next_to_one()
+    {
+        Assert.Equal(Importance.Unimportant, Classify("const label = \"a b\";\n", "const  label=\"a b\" ;\n", stringsMatter: true));
+    }
+
+    [Fact]
+    public void Without_the_option_whitespace_in_a_string_is_still_unimportant()
+    {
+        Assert.Equal(Importance.Unimportant, Classify("const label = \"a b\";\n", "const label = \"ab\";\n", stringsMatter: false));
+    }
+}

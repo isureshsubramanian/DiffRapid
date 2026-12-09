@@ -154,7 +154,7 @@ internal static partial class Program
                         : throw new UsageException($"Step {number}: every item of \"run\" must be a string."));
                 }
 
-                if (arguments[0] is "run" or "mcp")
+                if (string.Equals(arguments[0], "run", StringComparison.OrdinalIgnoreCase) || string.Equals(arguments[0], "mcp", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new UsageException($"Step {number}: a recipe cannot run '{arguments[0]}'.");
                 }

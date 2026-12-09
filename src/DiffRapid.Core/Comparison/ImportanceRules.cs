@@ -98,6 +98,13 @@ public sealed record ImportanceRules
     /// <summary>Changes to whitespace, line breaks and line endings are unimportant.</summary>
     public bool WhitespaceIsUnimportant { get; init; }
 
+    /// <summary>
+    /// With <see cref="WhitespaceIsUnimportant"/>, whitespace inside quoted text ("…", '…' and `…`) still counts, so
+    /// changing a string literal from <c>"a b"</c> to <c>"ab"</c> is never called formatting. Off by default, because
+    /// in prose an apostrophe is not a quote.
+    /// </summary>
+    public bool WhitespaceInStringsMatters { get; init; }
+
     /// <summary>Changes to the case of letters are unimportant.</summary>
     public bool CaseIsUnimportant { get; init; }
 
