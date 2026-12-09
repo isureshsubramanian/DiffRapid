@@ -61,6 +61,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private readonly TextBlock _moved;
     private readonly FrameworkElement _metrics;
     private readonly FrameworkElement _movedMetric;
+    private readonly TextBlock _renamed;
+    private readonly FrameworkElement _renamedMetric;
     private readonly TextBlock _position = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _details = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly DispatcherTimer _recompareTimer;
@@ -101,18 +103,21 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _leftHeader = new FileHeader("LEFT", left.Path, DiffTheme.RemovedBrush);
         _rightHeader = new FileHeader("RIGHT", right.Path, DiffTheme.AddedBrush);
 
-        FrameworkElement changed, added, removed, moved;
+        FrameworkElement changed, added, removed, moved, renamed;
         (changed, _changed) = DiffTheme.Metric(DiffTheme.ChangedBrush, "Lines changed on both sides");
         (added, _added) = DiffTheme.Metric(DiffTheme.AddedBrush, "Lines only in the right file");
         (removed, _removed) = DiffTheme.Metric(DiffTheme.RemovedBrush, "Lines only in the left file");
         (moved, _moved) = DiffTheme.Metric(DiffTheme.MovedBrush, "Blocks moved to another position");
+        (renamed, _renamed) = DiffTheme.Metric(DiffTheme.MovedBrush, "Names changed in several places");
         var metrics = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         metrics.Children.Add(changed);
         metrics.Children.Add(added);
         metrics.Children.Add(removed);
         metrics.Children.Add(moved);
+        metrics.Children.Add(renamed);
         _metrics = metrics;
         _movedMetric = moved;
+        _renamedMetric = renamed;
 
         SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
         SetResourceReference(TextElement.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
@@ -491,6 +496,16 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             _removed.Text = $"{removed:N0} removed";
             _moved.Text = $"{moved:N0} moved";
             _movedMetric.Visibility = moved > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Renames repeated in several places: one number, with each rename and how much it explains in the tooltip.
+            var refactorings = model.Result.Refactorings;
+            var renames = refactorings.Groups.Where(g => g.Kind == RefactoringKind.Rename).ToList();
+            _renamed.Text = renames.Count == 1 ? "1 renamed" : $"{renames.Count:N0} renamed";
+            _renamedMetric.ToolTip = renames.Count == 0
+                ? null
+                : string.Join("\n", renames.Select(g => g.Summary))
+                    + $"\n{refactorings.MechanicalHunks.Count:N0} of {model.Result.DifferenceCount:N0} differences are only renames.";
+            _renamedMetric.Visibility = renames.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _metrics.Visibility = Visibility.Visible;
         }
 
