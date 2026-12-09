@@ -97,6 +97,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
     // Shown once in the footer, because the comparison rewrites that line when it finishes.
     private string? _sessionNote;
+    private Button? _commentsButton;
 
     // Lines matched by hand; they are forgotten when either file is edited, because line numbers move.
     private readonly Button _clearAlignment;
@@ -335,6 +336,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         settings.Children.Add(_clearAlignment);
         settings.Children.Add(DiffTheme.CommandButton("Save session", "Save this comparison, with its comments and aligned lines, to reopen later (Tools > DiffRapid: Open Comparison Session)", SaveSession));
         settings.Children.Add(DiffTheme.CommandButton("Comment", "Add a review note to the line the cursor is on; notes are included when you export a report", AddComment));
+        _commentsButton = DiffTheme.CommandButton("Comments", "Show, jump to or delete the review comments of this comparison", ShowComments);
+        _commentsButton.Visibility = Visibility.Collapsed;
+        settings.Children.Add(_commentsButton);
         settings.Children.Add(DiffTheme.Separator());
 
         settings.Children.Add(DiffTheme.Caption("ALGORITHM"));
@@ -448,7 +452,44 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
 
         _comments.Add(new ReviewComment(side, line, dialog.Note));
+        UpdateCommentsButton();
         _position.Text = $"Comment added ({_comments.Count} in the next report)";
+    }
+
+    private void UpdateCommentsButton()
+    {
+        if (_commentsButton is null)
+        {
+            return;
+        }
+
+        _commentsButton.Content = $"Comments ({_comments.Count})";
+        _commentsButton.Visibility = _comments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowComments()
+    {
+        var dialog = new CommentsDialog(_comments);
+        if (dialog.ShowModal() != true)
+        {
+            return;
+        }
+
+        _comments.Clear();
+        _comments.AddRange(dialog.Remaining);
+        UpdateCommentsButton();
+        if (dialog.GoTo is not { } target)
+        {
+            return;
+        }
+
+        var pane = target.Side == ReviewSide.Left ? _left : _right;
+        var snapshot = pane.Buffer.CurrentSnapshot;
+        var line = snapshot.GetLineFromLineNumber(System.Math.Min(target.Line - 1, snapshot.LineCount - 1));
+        pane.View.Caret.MoveTo(line.Start);
+        pane.View.ViewScroller.EnsureSpanVisible(new Microsoft.VisualStudio.Text.SnapshotSpan(line.Start, 0), Microsoft.VisualStudio.Text.Editor.EnsureSpanVisibleOptions.AlwaysCenter);
+        pane.View.VisualElement.Focus();
+        _position.Text = $"Comment on {(target.Side == ReviewSide.Left ? "left" : "right")} line {target.Line}: {target.Text}";
     }
 
     // The last line number (from 0) that holds text: the line after a final line ending is empty and does not count.
@@ -499,6 +540,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
 
         _comments.AddRange(session.Comments);
+        UpdateCommentsButton();
         var leftLines = _left.Buffer.CurrentSnapshot.LineCount;
         var rightLines = _right.Buffer.CurrentSnapshot.LineCount;
         var anchors = session.Anchors.Where(a => a.LeftLine < leftLines && a.RightLine < rightLines).ToList();
