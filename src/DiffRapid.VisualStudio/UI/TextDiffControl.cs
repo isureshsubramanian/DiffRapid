@@ -1169,7 +1169,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             : _currentDifference < 0
                 ? $"{Plural(count, "difference")}  ·  press F8 or Alt+Down to step through them"
                 : $"Difference {_currentDifference + 1} of {count:N0}";
-        if (_sessionNote is not null)
+        if (_sessionNote is not null && _model is not null)
         {
             _position.Text = _sessionNote + "  ·  " + _position.Text;
             _sessionNote = null;
