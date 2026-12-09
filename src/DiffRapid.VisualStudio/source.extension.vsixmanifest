@@ -3,7 +3,7 @@
   <Metadata>
     <Identity Id="DiffRapid.d62115b4-a651-44ed-87ba-2400bf8f2a7e" Version="1.1.0" Language="en-US" Publisher="Suresh Subramanian" />
     <DisplayName>DiffRapid</DisplayName>
-    <Description xml:space="preserve">Fast compare and merge in Visual Studio: files, folders, three-way merge, hex, images, CSV and Excel tables, Office documents, JSON/XML structure, C# members and .NET APIs, with local history and opt-in AI explanations.</Description>
+    <Description xml:space="preserve">Fast compare and merge in Visual Studio: files, folders, three-way merge, hex, images, CSV and Excel tables, Office documents and PDFs, archives and Git revisions, JSON/XML structure, C# members and .NET APIs, with local history and opt-in AI explanations.</Description>
     <MoreInfo>https://github.com/isureshsubramanian/DiffRapid</MoreInfo>
     <License>LICENSE.txt</License>
     <GettingStartedGuide>https://github.com/isureshsubramanian/DiffRapid#getting-started</GettingStartedGuide>

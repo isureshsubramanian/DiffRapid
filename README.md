@@ -48,6 +48,27 @@ agents can call.
   Ollama, LM Studio); secrets are masked and nothing changes until you accept it.
 - **Agent-ready.** A read-only MCP server gives Claude Code, Copilot and other agents structured diffs.
 
+## What's new in 1.1.0
+
+- **PDF compare.** PDFs open as text, page by page (`=== Page 2 ===`), in Visual Studio, the command line and MCP.
+- **Archives and Git revisions as folder sides.** Compare a `.zip`, `.nupkg`, `.vsix`, `.jar` or `.war` with a folder, or a
+  folder as it was at a revision (`C:\repo\src@HEAD~3`). They open read-only; the dialog has an **Archive…** picker.
+- **Step through changed files.** **Previous** / **Next** buttons (or `F8` / `Shift+F8`) in the folder view, and
+  matching buttons in an open file comparison that came from a folder.
+- **Folder snapshots.** Save a folder's files, sizes, times and hashes, and later check what changed
+  (**Save snapshot** / **Check snapshot**, `diffrapid snapshot`).
+- **Word wrap** in file comparison and in the three-way merge, with both sides kept row-aligned.
+- **Align lines.** Tell the comparison that line 40 on the left belongs with line 52 on the right, so it compares the
+  stretches around them separately (`--align 40:52`).
+- **Review comments and sessions.** Add notes to lines, see them in a **Comments** list and in HTML, Markdown and JSON
+  reports (`--comment`), and **Save session** to reopen a comparison with its comments and alignment
+  (*Tools > DiffRapid: Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
+- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid: View Patch...*, the
+  Solution Explorer right-click on a `.patch` or `.diff`, or `diffrapid patch-view`.
+- **Smarter merge and noise filtering.** Auto-resolve now combines C# members added or edited by both sides
+  (`diffrapid resolve --structural`), repeated renames are grouped as refactorings, and reformat-only changes are
+  greyed out in more file types.
+
 ## Features
 
 ### Text compare
@@ -60,6 +81,8 @@ agents can call.
 | **Detail** | Word- and character-level changes inside lines, moved-block detection |
 | **Unimportant differences** | *Comments & formatting* greys out changes that do not affect the code (Roslyn for C#, comment syntax for other languages) |
 | **Live** | Compares unsaved editor contents and re-compares 300 ms after each edit |
+| **Wrap and align** | **Wrap** long lines with both sides kept row-aligned; **Align lines** pairs two lines that belong together |
+| **Comments and sessions** | **Comment** adds a note to a line (listed under **Comments**, included in reports); **Save session** keeps the comparison, comments and alignment for later |
 | **Actions** | Copy to left/right, save either side, create a patch, export an HTML or Markdown report |
 | **Plugins** | Unpackers (zip archives, external programs) and prediffers (`PrettifyJson sort`, `PrettifyXml`, `JsonQuery`, `SortLines`, `IgnoreColumns`, ...) chained into a read-only comparison |
 | **Entry points** | Compare Selected, Compare with Selected, Compare with Clipboard, Compare with Saved File, Compare with Earlier Version (Git and TFVC), Compare with Local History |
@@ -68,7 +91,9 @@ agents can call.
 
 - Three-way merge with Left, Base and Right panes and an editable Result.
 - Take Left, Base, Right, Left + right or Right + left per conflict, or for all conflicts at once.
-- **Auto-resolve** settles conflicts that are identical, whitespace-only or touch different lines.
+- **Auto-resolve** settles conflicts that are identical, whitespace-only or touch different lines, and in C# files also
+  combines members and usings that each side added or edited.
+- **Wrap** long lines across all three panes.
 - **Propose** asks the configured AI service for a resolution; it is applied only through *Use proposal*.
 - Git-style and diff3-style conflict markers.
 
@@ -77,6 +102,11 @@ agents can call.
 - Tree or flat view, with summary cards for changed, one-sided, renamed or moved, and identical files.
 - Compare by full contents, quick contents, binary, xxHash64, date, date and size, size or existence.
 - Rename and move detection, include and exclude masks, `.flt` filter files, time tolerance.
+- **Previous** / **Next** buttons (or `F8` / `Shift+F8`) select the next changed file; `Enter` opens it.
+- Either side can be an archive (`.zip`, `.nupkg`, `.vsix`, `.jar`, `.war`) or a Git revision of a folder
+  (`folder@revision`, such as `src@HEAD~3`); these sides are read-only.
+- **Save snapshot** records the right folder's files, sizes, times and hashes; **Check snapshot** reports what changed since.
+- **Save session** reopens the same folder comparison later.
 - Three-way folder compare, with conflicts opening a merge.
 - **Synchronize** with mirror and update profiles, a preview of every operation, and deletes to the Recycle Bin.
 - HTML and CSV reports, optionally with an embedded diff of every changed file.
@@ -88,7 +118,7 @@ agents can call.
 | **Hex** | Binary files byte by byte, with alignment of inserted and deleted bytes, 8/16/32 bytes per line |
 | **Image** | Side by side, highlight, XOR, blend, swipe and subtract, with tolerance and offset |
 | **Table** | CSV, TSV and Excel sheets matched by key columns (suggested automatically), numeric tolerance, ignored columns |
-| **Office** | `.docx`, `.xlsx` and `.pptx` compared as text, in read-only panes |
+| **Office and PDF** | `.docx`, `.xlsx`, `.pptx` and `.pdf` compared as text, in read-only panes (PDFs page by page; scanned pages need an embedded text layer) |
 | **Structure** | JSON, XML, YAML, MSBuild and `.resx` compared by keys; list items matched by `id`, `name` or `key` |
 | **C# semantics** | Member-by-member comparison through Roslyn, ignoring usings, formatting, comments or regions |
 | **.NET API** | Public API of `.dll`, `.exe`, `.winmd` and `.nupkg` files, with breaking changes marked |
@@ -96,6 +126,8 @@ agents can call.
 ### Patches and history
 
 - **Apply Patch** previews every file, applies only the files you select, supports reverse and fuzz, and writes atomically.
+- **View Patch** shows a patch's before and after without applying it (one file as a text comparison, several as a folder
+  comparison): *Tools > DiffRapid: View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
 - **Local history** keeps a copy of each saved file (configurable retention). Use *Compare with Local History*
   from the editor or Solution Explorer, or `diffrapid history` on the command line.
 
@@ -107,6 +139,9 @@ agents can call.
 | `Ctrl+F8` / `Ctrl+Shift+F8` | Copy to right / copy to left (merge: take right / take left) |
 | `Alt+Down` / `Alt+Up` | Next / previous difference |
 | `Alt+Right` / `Alt+Left` | Copy to right / copy to left |
+
+On a Mac keyboard (for example Windows in Parallels) the function keys may need `fn`, and `Alt` combinations may be
+taken by the host; the toolbar buttons do the same as every shortcut.
 
 Colours are customizable in **Tools > Options > Environment > Fonts and Colors** (items starting with "DiffRapid").
 Behaviour is configured in **Tools > Options > DiffRapid** (File Comparison, Folder Comparison, Local History, AI).
@@ -181,6 +216,7 @@ diffrapid history list Program.cs
 | `log`, `diff --rev` | Compare with Git or TFVC revisions |
 | `history` | List, show, diff, snapshot and prune the local history |
 | `snapshot` | Save a folder as a manifest (size, time, hash) and later compare the folder with it |
+| `patch-view` | Show what a patch would change without applying it; `--export <folder>` writes the before and after trees |
 | `run` | Run the commands of a JSON recipe, with variables and expected exit codes |
 | `explain` | Ask an AI service to explain a diff or propose conflict resolutions |
 | `plugins`, `info`, `git-config`, `mcp` | Utilities and setup |
