@@ -416,6 +416,14 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     {
         var left = _left.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
         var right = _right.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
+
+        // The editor shows an empty line after a final line ending, which is not a line of the compared text.
+        if (left > LastTextLine(_left.Buffer.CurrentSnapshot) || right > LastTextLine(_right.Buffer.CurrentSnapshot))
+        {
+            _position.Text = "Put the cursor on a line with text in both files before choosing Align lines";
+            return;
+        }
+
         var anchors = _options.Anchors
             .Where(a => a.LeftLine != left && a.RightLine != right && (a.LeftLine < left) == (a.RightLine < right))
             .Append(new LineAnchor(left, right))
@@ -441,6 +449,13 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         _comments.Add(new ReviewComment(side, line, dialog.Note));
         _position.Text = $"Comment added ({_comments.Count} in the next report)";
+    }
+
+    // The last line number (from 0) that holds text: the line after a final line ending is empty and does not count.
+    private static int LastTextLine(Microsoft.VisualStudio.Text.ITextSnapshot snapshot)
+    {
+        var last = snapshot.LineCount - 1;
+        return last > 0 && snapshot.GetLineFromLineNumber(last).Length == 0 ? last - 1 : last;
     }
 
     private void SaveSession()
