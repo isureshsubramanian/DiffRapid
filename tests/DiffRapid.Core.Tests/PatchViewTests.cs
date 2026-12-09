@@ -32,3 +32,31 @@ public class PatchViewTests
         Assert.Empty(PatchView.Build(Patch.Parse("")));
     }
 }
+
+public sealed class PatchViewExportTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "diffrapid-pv-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, true);
+        }
+    }
+
+    [Fact]
+    public void Both_sides_are_written_at_the_patch_paths_and_unsafe_paths_stay_inside()
+    {
+        var patch = Patch.Parse(
+            "--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-x\n+y\n"
+            + "--- a/../../evil.txt\n+++ b/../../evil.txt\n@@ -1 +1 @@\n-p\n+q\n"
+            + "--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-m\n+n\n");
+        var export = PatchView.Export(PatchView.Build(patch), _root);
+        Assert.Equal(new[] { "src/a.txt", "evil.txt", "3-src/a.txt" }, export.Files);
+        Assert.Equal("x\n", File.ReadAllText(Path.Combine(export.BeforeFolder, "src", "a.txt")));
+        Assert.Equal("y\n", File.ReadAllText(Path.Combine(export.AfterFolder, "src", "a.txt")));
+        Assert.Equal("q\n", File.ReadAllText(Path.Combine(export.AfterFolder, "evil.txt")));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_root)!, "evil.txt")));
+    }
+}

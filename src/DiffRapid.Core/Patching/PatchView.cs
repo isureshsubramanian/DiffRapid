@@ -13,6 +13,71 @@ public sealed record PatchFileView(string DisplayPath, string Before, string Aft
 /// <summary>Builds read-only views of a patch.</summary>
 public static class PatchView
 {
+    /// <summary>
+    /// Writes each text file's two sides under <c>before/</c> and <c>after/</c> in <paramref name="folder"/>, at the
+    /// file's path from the patch, so two folders can be compared. Binary files are skipped; a path that is rooted,
+    /// climbs out with "..", or repeats an earlier one is written under a safe, numbered name instead.
+    /// </summary>
+    public static PatchExport Export(IReadOnlyList<PatchFileView> views, string folder)
+    {
+        var before = System.IO.Path.Combine(folder, "before");
+        var after = System.IO.Path.Combine(folder, "after");
+        System.IO.Directory.CreateDirectory(before);
+        System.IO.Directory.CreateDirectory(after);
+        var used = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        var written = new List<string>();
+        var utf8 = new UTF8Encoding(false);
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (views[i].IsBinary)
+            {
+                continue;
+            }
+
+            var relative = SafeRelativePath(views[i].DisplayPath, i + 1);
+            if (!used.Add(relative))
+            {
+                relative = $"{i + 1}-{relative}";
+                used.Add(relative);
+            }
+
+            foreach (var (root, text) in new[] { (before, views[i].Before), (after, views[i].After) })
+            {
+                var target = System.IO.Path.Combine(root, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+                System.IO.File.WriteAllText(target, text, utf8);
+            }
+
+            written.Add(relative);
+        }
+
+        return new PatchExport(before, after, written);
+    }
+
+    private static string SafeRelativePath(string path, int number)
+    {
+        var invalid = System.IO.Path.GetInvalidFileNameChars();
+        var parts = new List<string>();
+        foreach (var part in path.Replace('\\', '/').Split('/'))
+        {
+            if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(":", System.StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var clean = new StringBuilder(part.Length);
+            foreach (var c in part)
+            {
+                clean.Append(System.Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+            }
+
+            parts.Add(clean.ToString().TrimEnd('.', ' '));
+        }
+
+        parts.RemoveAll(p => p.Length == 0);
+        return parts.Count == 0 ? $"file-{number}.txt" : string.Join("/", parts);
+    }
+
     /// <summary>One view per file in the patch, in patch order.</summary>
     public static IReadOnlyList<PatchFileView> Build(Patch patch)
     {
@@ -68,3 +133,10 @@ public static class PatchView
         return views;
     }
 }
+
+/// <summary>Where <see cref="PatchView.Export"/> wrote a patch's files.</summary>
+/// <param name="BeforeFolder">Folder holding each file's before text.</param>
+/// <param name="AfterFolder">Folder holding each file's after text.</param>
+/// <param name="Files">Relative paths (forward slashes) written to both folders, in patch order.</param>
+public sealed record PatchExport(string BeforeFolder, string AfterFolder, IReadOnlyList<string> Files);
+
