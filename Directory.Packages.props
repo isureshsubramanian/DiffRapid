@@ -4,6 +4,8 @@
     <PackageVersion Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" />
     <PackageVersion Include="Microsoft.VSSDK.BuildTools" Version="18.9.820" />
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="17.14.15" />
+    <!-- PDF text (Apache-2.0, no dependencies, netstandard2.0) -->
+    <PackageVersion Include="ZeroDep" Version="2.2.0" />
     <!-- Office documents as text (MIT) -->
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.1.1" />
     <!-- Core (JSON output; the extension already receives this version through the VS SDK) -->

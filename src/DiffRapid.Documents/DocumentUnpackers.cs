@@ -60,12 +60,13 @@ public sealed record DocumentUnpacker(string Name, IReadOnlyList<string> FilePat
 /// <summary>The built-in document converters, for a plugin registry or a compare that picks one by file name.</summary>
 public static class DocumentUnpackers
 {
-    /// <summary>Word, Excel and PowerPoint converters with their default options.</summary>
+    /// <summary>Word, Excel, PowerPoint and PDF converters with their default options.</summary>
     public static IReadOnlyList<DocumentUnpacker> All { get; } =
     [
         new DocumentUnpacker("Word document", ["*.docx", "*.docm", "*.dotx", "*.dotm"], (stream, token) => DocxText.Extract(stream, cancellationToken: token)),
         new DocumentUnpacker("Excel workbook", ["*.xlsx", "*.xlsm", "*.xltx", "*.xltm"], (stream, token) => XlsxText.Extract(stream, cancellationToken: token)),
         new DocumentUnpacker("PowerPoint presentation", ["*.pptx", "*.pptm", "*.potx", "*.potm"], (stream, token) => PptxText.Extract(stream, token)),
+        new DocumentUnpacker("PDF document", ["*.pdf"], (stream, token) => PdfText.Extract(stream, token)),
     ];
 
     /// <summary>Returns the converter for a file name, or null when none handles it.</summary>

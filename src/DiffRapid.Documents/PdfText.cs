@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using DiffRapid.Documents.Internal;
+using ZeroDep;
+using ZeroDep.Abstractions;
+
+namespace DiffRapid.Documents;
+
+/// <summary>
+/// Turns a PDF into comparable text with the ZeroDep reader (no native code, no rendering): one section per page,
+/// each headed by "=== Page N ===", with the text runs of a page grouped into lines from top to bottom and left to
+/// right. Scanned pages show their embedded OCR layer when they have one; a page of pixels only has no text.
+/// </summary>
+public static class PdfText
+{
+    // Runs whose baselines differ by less than this many points are on one line.
+    private const double LineTolerance = 3.0;
+
+    /// <summary>Extracts the text of the PDF at <paramref name="path"/>.</summary>
+    /// <exception cref="InvalidDataException">The file is not a readable PDF, is encrypted with a password, or is too large to read.</exception>
+    public static string Extract(string path, CancellationToken cancellationToken = default)
+    {
+        using var stream = File.OpenRead(path);
+        return Extract(stream, cancellationToken);
+    }
+
+    /// <summary>Extracts the text of a PDF stream.</summary>
+    /// <exception cref="InvalidDataException">The stream is not a readable PDF, is encrypted with a password, or is too large to read.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static string Extract(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream is null)
+        {
+            throw new ArgumentNullException(nameof(stream));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<TextRunInfo> runs;
+        try
+        {
+            runs = PdfAnalyzer.ExtractText(stream);
+        }
+        catch (PdfLimitExceededException ex)
+        {
+            throw new InvalidDataException("The PDF is larger or more complex than DiffRapid reads: " + ex.Message, ex);
+        }
+        catch (PdfSyntaxException ex)
+        {
+            throw new InvalidDataException("The file is not a readable PDF (damaged, or protected by a password): " + ex.Message, ex);
+        }
+
+        var text = new StringBuilder();
+        long used = 0;
+        foreach (var page in runs.GroupBy(run => run.PageIndex).OrderBy(group => group.Key))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var header = "=== Page " + (page.Key + 1) + " ===\n";
+            ExtractLimits.AddText(ref used, header.Length);
+            text.Append(header);
+            foreach (var line in Lines(page))
+            {
+                ExtractLimits.AddText(ref used, line.Length + 1);
+                text.Append(line).Append('\n');
+            }
+        }
+
+        return text.ToString();
+    }
+
+    // Groups a page's runs into lines: top to bottom (PDF y grows upwards), then left to right.
+    private static IEnumerable<string> Lines(IEnumerable<TextRunInfo> runs)
+    {
+        var ordered = runs.Where(run => !string.IsNullOrWhiteSpace(run.Text)).OrderByDescending(run => run.Y).ToList();
+        var line = new List<TextRunInfo>();
+        double lineY = 0;
+        foreach (var run in ordered)
+        {
+            if (line.Count > 0 && Math.Abs(lineY - run.Y) >= LineTolerance)
+            {
+                yield return Join(line);
+                line.Clear();
+            }
+
+            if (line.Count == 0)
+            {
+                lineY = run.Y;
+            }
+
+            line.Add(run);
+        }
+
+        if (line.Count > 0)
+        {
+            yield return Join(line);
+        }
+    }
+
+    private static string Join(List<TextRunInfo> line) =>
+        string.Join(" ", line.OrderBy(run => run.X).Select(run => run.Text.Trim()));
+}
