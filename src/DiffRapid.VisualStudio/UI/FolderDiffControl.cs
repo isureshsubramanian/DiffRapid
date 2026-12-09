@@ -537,10 +537,6 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         }
 
         _scanCancellation?.Cancel();
-        foreach (var staged in _staged)
-        {
-            staged.Dispose();
-        }
         var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         while (_pending.TryDequeue(out _))
