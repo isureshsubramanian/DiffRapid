@@ -141,6 +141,33 @@
         </Strings>
       </Button>
 
+      <Button guid="guidDiffRapidCommandSet" id="cmdidViewPatch" priority="0x0104" type="Button">
+        <Parent guid="guidDiffRapidCommandSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>DiffRapid: View Patch...</ButtonText>
+          <CanonicalName>.DiffRapid.ViewPatch</CanonicalName>
+          <LocCanonicalName>.DiffRapid.ViewPatch</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidDiffRapidCommandSet" id="cmdidViewSelectedPatch" priority="0x0101" type="Button">
+        <Parent guid="guidDiffRapidCommandSet" id="SolutionExplorerGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>View Patch (DiffRapid)</ButtonText>
+          <CanonicalName>.DiffRapid.ViewSelectedPatch</CanonicalName>
+          <LocCanonicalName>.DiffRapid.ViewSelectedPatch</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidDiffRapidCommandSet" id="cmdidOpenSession" priority="0x0105" type="Button">
+        <Parent guid="guidDiffRapidCommandSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>DiffRapid: Open Comparison Session...</ButtonText>
+          <CanonicalName>.DiffRapid.OpenSession</CanonicalName>
+          <LocCanonicalName>.DiffRapid.OpenSession</LocCanonicalName>
+        </Strings>
+      </Button>
+
       <Button guid="guidDiffRapidCommandSet" id="cmdidApplyPatch" priority="0x0103" type="Button">
         <Parent guid="guidDiffRapidCommandSet" id="ToolsMenuGroup" />
         <Strings>
@@ -247,6 +274,9 @@
       <IDSymbol name="cmdidCompareWithSaved" value="0x010B" />
       <IDSymbol name="cmdidCompareWithHistory" value="0x010C" />
       <IDSymbol name="cmdidCompareDocumentWithHistory" value="0x010D" />
+      <IDSymbol name="cmdidViewPatch" value="0x010E" />
+      <IDSymbol name="cmdidViewSelectedPatch" value="0x010F" />
+      <IDSymbol name="cmdidOpenSession" value="0x0110" />
       <IDSymbol name="cmdidPreviousDifference" value="0x0200" />
       <IDSymbol name="cmdidNextDifference" value="0x0201" />
       <IDSymbol name="cmdidCopyToLeft" value="0x0202" />

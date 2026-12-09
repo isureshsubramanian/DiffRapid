@@ -21,7 +21,7 @@ namespace DiffRapid.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
 [Guid(PackageIds.PackageGuidString)]
-[ProvideMenuResource("Menus.ctmenu", 3)]
+[ProvideMenuResource("Menus.ctmenu", 4)]
 [ProvideSettingsManifest(PackageRelativeManifestFile = @"UnifiedSettings\registration.json")]
 [ProvideKeyBindingTable(PackageIds.DiffWindowGuidString, PackageIds.KeyBindingScopeNameResource, AllowNavKeyBinding = true)]
 [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
@@ -67,6 +67,31 @@ public sealed class DiffRapidPackage : AsyncPackage
         lock (_steppers)
         {
             _steppers[(Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant())] = stepper;
+        }
+    }
+
+    // A session being reopened: its comments and aligned lines are handed to the text comparison that opens for its files.
+    private readonly System.Collections.Generic.Dictionary<(string, string), DiffRapid.Core.Output.ComparisonSession> _sessions = new();
+
+    internal void RegisterSession(DiffRapid.Core.Output.ComparisonSession session)
+    {
+        lock (_sessions)
+        {
+            _sessions[(Path.GetFullPath(session.Left).ToLowerInvariant(), Path.GetFullPath(session.Right).ToLowerInvariant())] = session;
+        }
+    }
+
+    private DiffRapid.Core.Output.ComparisonSession? TakeSession(string leftPath, string rightPath)
+    {
+        lock (_sessions)
+        {
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            if (_sessions.TryGetValue(key, out var session))
+            {
+                _sessions.Remove(key);
+            }
+
+            return session;
         }
     }
 
@@ -170,6 +195,8 @@ public sealed class DiffRapidPackage : AsyncPackage
                     control.RightLabel = SourceLabel(rightPath, right);
                     control.MarkExtracted(left: control.LeftLabel is not null, right: control.RightLabel is not null);
                     control.AttachStepper(TakeStepper(leftPath, rightPath));
+                    control.SessionSource = (leftPath, rightPath);
+                    control.ApplySession(TakeSession(leftPath, rightPath));
                     return control;
                 }
                 catch
@@ -219,6 +246,8 @@ public sealed class DiffRapidPackage : AsyncPackage
                 control.RightLabel = SourceLabel(rightPath, right.Path);
                 control.MarkExtracted(left: true, right: true);
                 control.AttachStepper(TakeStepper(leftPath, rightPath));
+                control.SessionSource = (leftPath, rightPath);
+                control.ApplySession(TakeSession(leftPath, rightPath));
                 return control;
             },
             Path.GetFileName(leftPath) + " ↔ " + Path.GetFileName(rightPath) + " (" + steps + ")",

@@ -92,6 +92,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private readonly StackPanel _stepButtons = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
     private IChangedFileStepper? _stepper;
 
+    // The files this comparison was opened for, kept so Save session can name them.
+    internal (string Left, string Right)? SessionSource { get; set; }
+
     // Lines matched by hand; they are forgotten when either file is edited, because line numbers move.
     private readonly Button _clearAlignment;
 
@@ -327,6 +330,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         settings.Children.Add(DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; lines beside each other stay aligned", SetWordWrap, _wordWrap));
         settings.Children.Add(DiffTheme.CommandButton("Align lines", "Match the line the cursor is on in the left file with the line the cursor is on in the right file; the lines between matches are compared separately", AlignCursorLines));
         settings.Children.Add(_clearAlignment);
+        settings.Children.Add(DiffTheme.CommandButton("Save session", "Save this comparison, with its comments and aligned lines, to reopen later (Tools > DiffRapid: Open Comparison Session)", SaveSession));
         settings.Children.Add(DiffTheme.CommandButton("Comment", "Add a review note to the line the cursor is on; notes are included when you export a report", AddComment));
         settings.Children.Add(DiffTheme.Separator());
 
@@ -434,6 +438,59 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         _comments.Add(new ReviewComment(side, line, dialog.Note));
         _position.Text = $"Comment added ({_comments.Count} in the next report)";
+    }
+
+    private void SaveSession()
+    {
+        if (SessionSource is not { } source)
+        {
+            _position.Text = "This comparison cannot be saved as a session";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save comparison session",
+            FileName = UiText.SafeFileName(System.IO.Path.GetFileName(source.Left) + " vs " + System.IO.Path.GetFileName(source.Right)),
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            new ComparisonSession(false, source.Left, source.Right, _comments.ToList(), _options.Anchors).Save(dialog.FileName);
+            _position.Text = $"Saved the session to {dialog.FileName}";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _position.Text = "Could not save the session: " + ex.Message;
+        }
+    }
+
+    /// <summary>Restores the review comments and aligned lines of a reopened session; lines the files no longer have are dropped.</summary>
+    internal void ApplySession(ComparisonSession? session)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        _comments.AddRange(session.Comments);
+        var leftLines = _left.Buffer.CurrentSnapshot.LineCount;
+        var rightLines = _right.Buffer.CurrentSnapshot.LineCount;
+        var anchors = session.Anchors.Where(a => a.LeftLine < leftLines && a.RightLine < rightLines).ToList();
+        if (anchors.Count > 0)
+        {
+            _clearAlignment.Visibility = Visibility.Visible;
+            UpdateOptions(_options with { Anchors = anchors });
+        }
+
+        _position.Text = $"Session restored: {_comments.Count} comments, {anchors.Count} aligned lines";
     }
 
     private void ClearAlignment()

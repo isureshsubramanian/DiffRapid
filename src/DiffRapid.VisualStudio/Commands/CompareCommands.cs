@@ -145,6 +145,24 @@ internal static class CompareCommands
             applySelectedPatch.Visible = paths.Count == 1 && IsPatchFile(paths[0]);
         };
         commandService.AddCommand(applySelectedPatch);
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => ViewPatchAsync(package, null)),
+            new CommandID(PackageIds.CommandSet, PackageIds.ViewPatch)));
+
+        var viewSelectedPatch = new OleMenuCommand(
+            (_, _) => Run(package, () => ViewPatchAsync(package, SolutionSelection.GetSelectedFilePaths()[0])),
+            new CommandID(PackageIds.CommandSet, PackageIds.ViewSelectedPatch));
+        viewSelectedPatch.BeforeQueryStatus += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var paths = SolutionSelection.GetSelectedFilePaths();
+            viewSelectedPatch.Visible = paths.Count == 1 && IsPatchFile(paths[0]);
+        };
+        commandService.AddCommand(viewSelectedPatch);
+
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => OpenSessionAsync(package)),
+            new CommandID(PackageIds.CommandSet, PackageIds.OpenSession)));
     }
 
     /// <summary>
@@ -167,6 +185,90 @@ internal static class CompareCommands
         await package.OpenComparisonAsync(saved, path);
     }
 
+
+    /// <summary>
+    /// Shows a patch without applying it: one file opens as a text comparison of its before and after text, several
+    /// open as a folder comparison of the two sets, where a double-click compares one file.
+    /// </summary>
+    private static async Task ViewPatchAsync(DiffRapidPackage package, string? patchPath)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (patchPath is null)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose a patch to view",
+                Filter = "Patch files (*.patch;*.diff)|*.patch;*.diff|All files (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            patchPath = dialog.FileName;
+        }
+
+        var path = patchPath;
+        var export = await Task.Run(
+            () =>
+            {
+                var views = DiffRapid.Core.Patching.PatchView.Build(DiffRapid.Core.Patching.Patch.Parse(System.IO.File.ReadAllText(path)));
+                var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DiffRapid-patch-" + Guid.NewGuid().ToString("N"));
+                return DiffRapid.Core.Patching.PatchView.Export(views, folder);
+            },
+            package.DisposalToken);
+        if (export.Files.Count == 0)
+        {
+            ShowMessage(package, "The patch has no text files to show.");
+            return;
+        }
+
+        if (export.Files.Count == 1)
+        {
+            var relative = export.Files[0].Replace('/', System.IO.Path.DirectorySeparatorChar);
+            await package.OpenComparisonAsync(System.IO.Path.Combine(export.BeforeFolder, relative), System.IO.Path.Combine(export.AfterFolder, relative));
+            return;
+        }
+
+        await package.OpenFolderComparisonAsync(export.BeforeFolder, export.AfterFolder);
+    }
+
+    /// <summary>Reopens a comparison saved with Save session, with its review comments and aligned lines.</summary>
+    private static async Task OpenSessionAsync(DiffRapidPackage package)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open a comparison session",
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var file = dialog.FileName;
+        var session = await Task.Run(() => DiffRapid.Core.Output.ComparisonSession.Load(file), package.DisposalToken);
+        var missing = session.IsFolder
+            ? (!System.IO.Directory.Exists(session.Left) ? session.Left : !System.IO.Directory.Exists(session.Right) ? session.Right : null)
+            : (!System.IO.File.Exists(session.Left) ? session.Left : !System.IO.File.Exists(session.Right) ? session.Right : null);
+        if (missing is not null)
+        {
+            ShowMessage(package, $"The session refers to '{missing}', which does not exist.");
+            return;
+        }
+
+        if (session.IsFolder)
+        {
+            await package.OpenFolderComparisonAsync(session.Left, session.Right);
+            return;
+        }
+
+        package.RegisterSession(session);
+        await package.OpenComparisonAsync(session.Left, session.Right);
+    }
     private static bool IsPatchFile(string path) =>
         path.EndsWith(".patch", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".diff", StringComparison.OrdinalIgnoreCase);
 

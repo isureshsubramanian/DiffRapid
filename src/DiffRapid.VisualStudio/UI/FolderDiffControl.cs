@@ -85,6 +85,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private readonly Button _createPatch;
     private readonly Button _saveSnapshot;
     private readonly Button _checkSnapshot;
+    private readonly Button _saveSession;
     private readonly Button _sync;
     private readonly TextBox _search = new() { Width = 220, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Show only paths containing this text" };
     private readonly TextBlock _verdict = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 0) };
@@ -140,6 +141,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _sync.IsEnabled = false;
         _saveSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save snapshot"), "Save a manifest (path, size, time, hash) of the right folder, to compare it with later", SaveSnapshot);
         _checkSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.OpenFolder, "Check snapshot"), "Compare the right folder with a saved snapshot and report what changed", CheckSnapshot);
+        _saveSession = DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save session"), "Save this folder comparison to reopen later (Tools > DiffRapid: Open Comparison Session)", SaveSession);
 
         var toolbar = BuildToolbar();
         SetDock(toolbar, Dock.Top);
@@ -199,6 +201,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         summary.Children.Add(_sync);
         summary.Children.Add(_saveSnapshot);
         summary.Children.Add(_checkSnapshot);
+        summary.Children.Add(_saveSession);
         summary.Children.Add(DiffTheme.Separator());
         summary.Children.Add(_verdict);
         bar.Children.Add(summary);
@@ -1259,6 +1262,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _sync.IsEnabled = _exportReport.IsEnabled;
         _saveSnapshot.IsEnabled = _exportReport.IsEnabled;
         _checkSnapshot.IsEnabled = _exportReport.IsEnabled;
+        _saveSession.IsEnabled = _exportReport.IsEnabled;
     }
 
     // Saves the last completed comparison as a report; the save dialog's file type picks the format and rows.
@@ -1321,6 +1325,38 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 return $"Saved the report to {path}";
             },
             html ? () => OpenReport(path) : null);
+    }
+
+    private void SaveSession()
+    {
+        if (_staged.Count > 0)
+        {
+            _position.Text = "A comparison of an archive or revision cannot be saved as a session";
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save comparison session",
+            FileName = UiText.SafeFileName(FolderName(_leftRoot) + " vs " + FolderName(_rightRoot)),
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            new ComparisonSession(true, _leftRoot, _rightRoot).Save(dialog.FileName);
+            _position.Text = $"Saved the session to {dialog.FileName}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _position.Text = "Could not save the session: " + ex.Message;
+        }
     }
 
     private void SaveSnapshot()
