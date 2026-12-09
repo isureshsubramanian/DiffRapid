@@ -66,4 +66,10 @@ public sealed record CompareOptions
     public bool DetectMovedBlocks { get; init; } = true;
 
     public InlineGranularity InlineGranularity { get; init; } = InlineGranularity.Word;
+
+    /// <summary>
+    /// Lines the user has matched by hand. They must be in increasing order on both sides and inside both documents,
+    /// or the comparison throws <see cref="System.ArgumentException"/>.
+    /// </summary>
+    public IReadOnlyList<LineAnchor> Anchors { get; init; } = System.Array.Empty<LineAnchor>();
 }

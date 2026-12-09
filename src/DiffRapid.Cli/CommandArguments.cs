@@ -42,7 +42,7 @@ internal static partial class Program
                 "left-rev", "right-rev"]),
         ["dir3"] = CommandSchema.Compare.With(["no-recurse", "json"], ["method", "include", "exclude", "filter-file"]),
         ["diff"] = CommandSchema.Compare.With(["quiet", "refactorings"],
-            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output"]),
+            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output", "align"]),
         ["log"] = new([], ["count"]),
         ["history"] = CommandSchema.Compare.With(["quiet"], ["store", "label", "cp", "context", "left-label", "right-label"]),
         ["merge"] = CommandSchema.Merge(),
@@ -265,6 +265,25 @@ internal static partial class Program
         }
 
         /// <summary>Builds comparison settings from the parsed options.</summary>
+        // --align <left>:<right>, repeatable: line numbers from 1 that belong together.
+        private List<LineAnchor> Anchors()
+        {
+            var anchors = new List<LineAnchor>();
+            foreach (var text in Values("align"))
+            {
+                var parts = text.Split(':');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out var left) || !int.TryParse(parts[1], out var right) || left < 1 || right < 1)
+                {
+                    throw new UsageException($"--align needs <left line>:<right line> with line numbers from 1, not '{text}'.");
+                }
+
+                anchors.Add(new LineAnchor(left - 1, right - 1));
+            }
+
+            anchors.Sort((a, b) => a.LeftLine.CompareTo(b.LeftLine));
+            return anchors;
+        }
+
         public CompareOptions ToCompareOptions()
         {
             var algorithm = Value("algorithm")?.ToLowerInvariant() switch
@@ -296,6 +315,7 @@ internal static partial class Program
                 IgnoreLineEndings = Has("ignore-eol"),
                 IgnoreNumbers = Has("ignore-numbers"),
                 IgnoreMissingTrailingLineEnding = Has("ignore-missing-trailing-eol"),
+                Anchors = Anchors(),
             };
         }
     }

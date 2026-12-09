@@ -89,6 +89,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private readonly StackPanel _stepButtons = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
     private IChangedFileStepper? _stepper;
 
+    // Lines matched by hand; they are forgotten when either file is edited, because line numbers move.
+    private readonly Button _clearAlignment;
+
     // The tab "Compare structure" opened, the canonical text it shows, and whether it is still being opened.
     private IVsWindowFrame? _structureFrame;
     private string? _structureKey;
@@ -100,6 +103,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _left = left;
         _right = right;
         _options = options;
+        _clearAlignment = DiffTheme.CommandButton("Clear alignment", "Forget the lines matched by hand", ClearAlignment);
+        _clearAlignment.Visibility = Visibility.Collapsed;
         _wordWrap = wordWrap;
 
         // The Whitespace toggle switches between exact compare and the configured ignore mode.
@@ -317,6 +322,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         settings.Children.Add(DiffTheme.Caption("VIEW"));
         settings.Children.Add(DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; lines beside each other stay aligned", SetWordWrap, _wordWrap));
+        settings.Children.Add(DiffTheme.CommandButton("Align lines", "Match the line the cursor is on in the left file with the line the cursor is on in the right file; the lines between matches are compared separately", AlignCursorLines));
+        settings.Children.Add(_clearAlignment);
         settings.Children.Add(DiffTheme.Separator());
 
         settings.Children.Add(DiffTheme.Caption("ALGORITHM"));
@@ -393,8 +400,35 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         StartCompare();
     }
 
+    // Adds the pair of cursor lines to the hand-made alignment. A pair that would cross an earlier one replaces it.
+    private void AlignCursorLines()
+    {
+        var left = _left.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
+        var right = _right.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
+        var anchors = _options.Anchors
+            .Where(a => a.LeftLine != left && a.RightLine != right && (a.LeftLine < left) == (a.RightLine < right))
+            .Append(new LineAnchor(left, right))
+            .OrderBy(a => a.LeftLine)
+            .ToList();
+        _position.Text = $"Aligned line {left + 1} of the left file with line {right + 1} of the right file";
+        UpdateOptions(_options with { Anchors = anchors });
+        _clearAlignment.Visibility = Visibility.Visible;
+    }
+
+    private void ClearAlignment()
+    {
+        _clearAlignment.Visibility = Visibility.Collapsed;
+        UpdateOptions(_options with { Anchors = System.Array.Empty<LineAnchor>() });
+    }
+
     private void OnBufferChanged(object sender, TextContentChangedEventArgs e)
     {
+        if (_options.Anchors.Count > 0)
+        {
+            _options = _options with { Anchors = System.Array.Empty<LineAnchor>() };
+            _clearAlignment.Visibility = Visibility.Collapsed;
+        }
+
         _recompareTimer.Stop();
         _recompareTimer.Start();
     }
