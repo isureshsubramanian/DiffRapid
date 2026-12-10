@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1245%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1296%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -43,6 +43,8 @@ agents can call.
 - **Folders at scale.** 200,000 files compared by size and date in about a second.
 - **Beyond text.** Hex, image, CSV/TSV/Excel tables, Word/Excel/PowerPoint/PDF text, JSON/XML/YAML structure,
   C# members and the public API of assemblies and NuGet packages.
+- **Change Map.** See what a branch or your uncommitted work changed, as a diagram of projects, packages and
+  breaking API changes.
 - **Local history.** Every save is kept, so you can compare with any earlier version, even outside source control.
 - **AI that asks first.** Opt-in explanations and conflict proposals from a service you choose (OpenAI, Azure OpenAI,
   Ollama, LM Studio); secrets are masked and nothing changes until you accept it.
@@ -50,6 +52,8 @@ agents can call.
 
 ## What's new in 1.1.0
 
+- **Change Map.** *Tools > DiffRapid: Change Map...* shows which projects, packages and public APIs changed between two
+  Git revisions, or since your last commit (`diffrapid map` on the command line).
 - **PDF compare.** PDFs open as text, page by page (`=== Page 2 ===`), in Visual Studio, the command line and MCP.
 - **Archives and Git revisions as folder sides.** Compare a `.zip`, `.nupkg`, `.vsix`, `.jar` or `.war` with a folder, or a
   folder as it was at a revision (`C:\repo\src@HEAD~3`). They open read-only; the dialog has an **Archive…** picker.
@@ -86,6 +90,22 @@ agents can call.
 | **Actions** | Copy to left/right, save either side, create a patch, export an HTML or Markdown report |
 | **Plugins** | Unpackers (zip archives, external programs) and prediffers (`PrettifyJson sort`, `PrettifyXml`, `JsonQuery`, `SortLines`, `IgnoreColumns`, ...) chained into a read-only comparison |
 | **Entry points** | Compare Selected, Compare with Selected, Compare with Clipboard, Compare with Saved File, Compare with Earlier Version (Git and TFVC), Compare with Local History |
+
+### Change Map
+
+**Tools > DiffRapid: Change Map...** answers "what did this change do to the solution?" before you read it line by line.
+It compares `HEAD` with your working tree; type any branch, tag or commit in **From** and **To** to compare those instead.
+
+| | |
+|---|---|
+| **Summary** | Projects changed, files changed, breaking changes and packages |
+| **Diagram** | Projects and changed packages with the references between them; added, changed and breaking are marked by colour and symbol. Drag cards to rearrange them (or `Ctrl`+arrow keys), zoom with `Ctrl`+mouse wheel |
+| **List** | The same projects as a table, with breaking ones first |
+| **API changes** | Pick a project to see its added, removed and changed public declarations; pick one to open the file comparison at that line |
+| **Only near changes** | Hides projects that have no direct reference to or from a changed one |
+
+The map is read from project files and C# source without building, so it opens quickly and works on code that does not
+compile. The trade-off: inherited members and values computed by MSBuild are not seen, and the API changes cover C# only.
 
 ### Merge
 
@@ -204,6 +224,7 @@ diffrapid table old.csv new.csv --key Id --tolerance 0.01
 diffrapid struct appsettings.old.json appsettings.json
 diffrapid semantic Old.cs New.cs --ignore usings,format
 diffrapid api MyLib.1.0.0.nupkg MyLib.2.0.0.nupkg --breaking-only
+diffrapid map main HEAD                                        # changed projects, packages and public APIs
 diffrapid history list Program.cs
 ```
 
@@ -214,6 +235,7 @@ diffrapid history list Program.cs
 | `dir`, `dir3`, `sync` | Two- and three-way folder compare, synchronization |
 | `hex`, `image`, `table`, `struct`, `semantic`, `api` | Specialized comparisons |
 | `log`, `diff --rev` | Compare with Git or TFVC revisions |
+| `map` | What changed between two Git revisions, or a revision and the working tree, by project: references, packages and public C# API (`--dir <repo>`, `--json`) |
 | `history` | List, show, diff, snapshot and prune the local history |
 | `snapshot` | Save a folder as a manifest (size, time, hash) and later compare the folder with it |
 | `patch-view` | Show what a patch would change without applying it; `--export <folder>` writes the before and after trees |
@@ -277,7 +299,7 @@ See [src/DiffRapid.Mcp/README.md](src/DiffRapid.Mcp/README.md) for Claude Code, 
 
 | | |
 |---|---|
-| **Test suite** | 946 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, reports, history, AI and MCP |
+| **Test suite** | 1,309 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
 | **Continuous integration** | GitHub Actions builds and tests the engine and command line on Windows and Ubuntu, and builds the extension on Windows |
 | **Safety** | Atomic writes for patches and sync, unsafe paths and links rejected, deletes to the Recycle Bin, AI requests tested without a network |
 | **Analyzers** | Nullable reference types and Visual Studio threading analyzers across the solution |
@@ -310,7 +332,7 @@ dotnet run --project perf/DiffRapid.Perf -c Release --no-build -- --runs 3
 ```
 DiffRapid.Core          .NET Standard 2.0  compare, merge, folders, sync, patches, tables, images, hex, structure, history
 DiffRapid.Documents     .NET Standard 2.0  Word, Excel, PowerPoint and PDF text extraction
-DiffRapid.Semantic      .NET Standard 2.0  C# member-level comparison (Roslyn)
+DiffRapid.Semantic      .NET Standard 2.0  C# member-level comparison and the change map (Roslyn)
 DiffRapid.Ai            .NET Standard 2.0  OpenAI-compatible and Azure OpenAI client, prompt builder, secret masking
 DiffRapid.Cli           .NET 10            diffrapid command line
 DiffRapid.Mcp           .NET 10            diffrapid-mcp server (ModelContextProtocol SDK)

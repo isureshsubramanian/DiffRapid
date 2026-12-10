@@ -11,6 +11,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 
 ## What's new in 1.1.0
 
+- **Change Map:** a diagram of which projects, packages and public APIs changed on your branch.
 - **PDF compare:** PDFs open as text, page by page.
 - **Archives and Git revisions as folder sides:** compare a `.zip`, `.nupkg` or `.vsix` with a folder, or a folder as it
   was at a revision such as `src@HEAD~3` (read-only).
@@ -21,6 +22,17 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 - **Sessions:** save a comparison with its comments and alignment, and reopen it from the Tools menu.
 - **View Patch:** see what a patch would change without applying it.
 - **Smarter merge:** Auto-resolve combines C# members that both sides added or edited.
+
+## See the whole change at a glance
+
+**Tools > DiffRapid: Change Map...** shows what your uncommitted work, or any branch or commit, did to the solution:
+
+- **Summary figures:** projects changed, files changed, breaking changes and packages.
+- **A diagram you can arrange:** projects and changed packages with their references; drag the cards where you want them.
+- **Public API changes:** what was added, removed or changed in each project, with breaking changes marked.
+- **One click to the code:** pick a change to open the comparison at that line.
+
+It reads project files and C# source without building, so it opens quickly (inherited members are not detected).
 
 ## Compare anything
 
@@ -57,6 +69,7 @@ and never changes your files: proposals are applied only when you choose *Use pr
 
 1. Select two files in Solution Explorer, right-click and choose **Compare Selected with DiffRapid**.
 2. Or use **Tools > DiffRapid: Compare Files...**, **Compare Folders...** or **Merge Files...**.
+   In a Git repository, try **Change Map...** to see what you have changed.
 3. Adjust behaviour in **Tools > Options > DiffRapid** and colours in
    **Tools > Options > Environment > Fonts and Colors** (items starting with "DiffRapid").
 
