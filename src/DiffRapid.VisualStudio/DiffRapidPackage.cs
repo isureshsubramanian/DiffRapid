@@ -21,7 +21,7 @@ namespace DiffRapid.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
 [Guid(PackageIds.PackageGuidString)]
-[ProvideMenuResource("Menus.ctmenu", 4)]
+[ProvideMenuResource("Menus.ctmenu", 5)]
 [ProvideSettingsManifest(PackageRelativeManifestFile = @"UnifiedSettings\registration.json")]
 [ProvideKeyBindingTable(PackageIds.DiffWindowGuidString, PackageIds.KeyBindingScopeNameResource, AllowNavKeyBinding = true)]
 [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
@@ -464,6 +464,14 @@ public sealed class DiffRapidPackage : AsyncPackage
                 }
             },
             FolderName(leftPath) + " ↔ " + FolderName(rightPath),
+            hostsEditors: false);
+
+    /// <summary>Opens the Change Map of a git repository, comparing HEAD with the working tree to start with.</summary>
+    internal Task OpenChangeMapAsync(DiffRapid.Core.Git.GitRepository repository) =>
+        OpenDocumentAsync(
+            "Loading the change map",
+            () => Task.FromResult<FrameworkElement>(new ChangeMapControl(this, repository)),
+            FolderName(repository.Root) + " · Change Map",
             hostsEditors: false);
 
     /// <summary>Opens a three-way comparison of two folders and the folder both started from.</summary>

@@ -76,6 +76,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private ITextSnapshot? _modelRightSnapshot;
     private int _currentDifference = -1;
     private bool _revealCurrentAfterCompare;
+    private (bool Left, int Line)? _lineToReveal;
     private bool? _copyAfterCompare;
     private bool _syncingScroll;
     private bool _disposed;
@@ -791,6 +792,12 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             }
         }
 
+        if (_lineToReveal is { } reveal)
+        {
+            _lineToReveal = null;
+            ShowLine(reveal.Left, reveal.Line);
+        }
+
         if (_copyAfterCompare is { } toRight)
         {
             _copyAfterCompare = null;
@@ -1462,6 +1469,27 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         {
             _syncingScroll = false;
         }
+    }
+
+    /// <summary>Scrolls to a one-based line of one side, now or as soon as the first comparison has finished.</summary>
+    public void RevealLine(bool left, int line)
+    {
+        if (_model is null)
+        {
+            _lineToReveal = (left, line);
+            return;
+        }
+
+        ShowLine(left, line);
+    }
+
+    private void ShowLine(bool left, int number)
+    {
+        var pane = left ? _left : _right;
+        var snapshot = pane.Buffer.CurrentSnapshot;
+        var line = snapshot.GetLineFromLineNumber(Math.Max(0, Math.Min(number - 1, snapshot.LineCount - 1)));
+        pane.View.Caret.MoveTo(line.Start);
+        pane.View.ViewScroller.EnsureSpanVisible(new Microsoft.VisualStudio.Text.SnapshotSpan(line.Start, 0), Microsoft.VisualStudio.Text.Editor.EnsureSpanVisibleOptions.AlwaysCenter);
     }
 
     private void ScrollToRow(int row)

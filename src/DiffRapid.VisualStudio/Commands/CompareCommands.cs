@@ -164,6 +164,10 @@ internal static class CompareCommands
         commandService.AddCommand(new OleMenuCommand(
             (_, _) => Run(package, () => OpenSessionAsync(package)),
             new CommandID(PackageIds.CommandSet, PackageIds.OpenSession)));
+
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => ChangeMapAsync(package)),
+            new CommandID(PackageIds.CommandSet, PackageIds.ChangeMap)));
     }
 
     /// <summary>
@@ -361,6 +365,30 @@ internal static class CompareCommands
         }
 
         await package.OpenComparisonAsync(dialog.LeftPath, dialog.RightPath);
+    }
+
+    /// <summary>Opens the Change Map of the repository that holds the open solution or folder, else the active document.</summary>
+    private static async Task ChangeMapAsync(DiffRapidPackage package)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        string? start = null;
+        if (await package.GetServiceAsync(typeof(Microsoft.VisualStudio.Shell.Interop.SVsSolution)) is Microsoft.VisualStudio.Shell.Interop.IVsSolution solution
+            && Microsoft.VisualStudio.ErrorHandler.Succeeded(solution.GetSolutionInfo(out var directory, out _, out _))
+            && !string.IsNullOrEmpty(directory))
+        {
+            start = directory;
+        }
+
+        start ??= EditorSelection.FromActiveEditor()?.DocumentPath;
+        var repository = start is null ? null : await Task.Run(() => DiffRapid.Core.Git.GitRepository.Find(start));
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (repository is null)
+        {
+            ShowMessage(package, "Open a solution or folder that is in a git repository first.");
+            return;
+        }
+
+        await package.OpenChangeMapAsync(repository);
     }
 
     private static async Task CompareFoldersAsync(DiffRapidPackage package)

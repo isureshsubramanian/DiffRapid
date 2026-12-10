@@ -28,6 +28,7 @@ internal static class PackageIds
     public const int ViewPatch = 0x010E;
     public const int ViewSelectedPatch = 0x010F;
     public const int OpenSession = 0x0110;
+    public const int ChangeMap = 0x0111;
 
     // File comparison window commands, bound to Alt+arrows in its key binding scope (DiffWindowGuid).
     public const int PreviousDifference = 0x0200;
