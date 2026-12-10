@@ -218,12 +218,55 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         var editorFactory = componentModel.GetService<ITextEditorFactoryService>();
         var adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
 
+        LoadLanguage(Path.GetExtension(leftPath), invisibleEditors, adapters, editorFactory, services);
+        LoadLanguage(Path.GetExtension(rightPath), invisibleEditors, adapters, editorFactory, services);
         var left = Pane.Open(leftPath, invisibleEditors, adapters, editorFactory, services);
         var right = Pane.Open(rightPath, invisibleEditors, adapters, editorFactory, services);
         var control = Diagnostics.Step("Building the comparison view", () => new TextDiffControl(package, left, right, options, wordWrap));
         control.ApplyWordWrapStyle();
         control.StartCompare();
         return control;
+    }
+
+    // The extensions whose language has been loaded in this Visual Studio session. UI thread only.
+    private static readonly HashSet<string> LoadedLanguages = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The first document of a language in a session makes Visual Studio load that language while the document is
+    /// opening, too late to colour that document. Opening and closing an empty file of the same type first takes that
+    /// hit, so the compared files are coloured. Does nothing after the first time for an extension.
+    /// </summary>
+    internal static void LoadLanguage(
+        string extension,
+        IVsInvisibleEditorManager invisibleEditors,
+        IVsEditorAdaptersFactoryService adapters,
+        ITextEditorFactoryService editorFactory,
+        OleServiceProvider services)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (extension.Length == 0 || !LoadedLanguages.Add(extension))
+        {
+            return;
+        }
+
+        string? file = null;
+        try
+        {
+            file = DiffRapid.VisualStudio.Commands.TemporaryFiles.Write(Array.Empty<byte>(), "language", extension);
+            Pane.Open(file, invisibleEditors, adapters, editorFactory, services).Close();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Only the colouring depends on this, so the comparison still opens.
+            Diagnostics.LogWarning($"The language for {extension} files could not be loaded early ({ex.Message}).");
+        }
+        finally
+        {
+            if (file is not null)
+            {
+                DiffRapid.VisualStudio.Commands.TemporaryFiles.DeleteUnused(new[] { file });
+            }
+        }
     }
 
     /// <summary>Shows buttons that open the next or previous changed file of the folder comparison this one came from.</summary>

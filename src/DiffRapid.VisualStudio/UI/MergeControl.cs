@@ -181,10 +181,21 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         var services = (OleServiceProvider)(await package.GetServiceAsync(typeof(OleServiceProvider))
             ?? throw new InvalidOperationException("The service provider is unavailable."));
         var contentType = ContentTypeFor(componentModel, resultPath, leftPath, basePath, rightPath);
+        var extension = SpecificExtension(componentModel, resultPath, leftPath, basePath, rightPath);
 
         return Diagnostics.Step("Building the merge view", () =>
         {
-            Pane Create(string text, bool readOnly) => Pane.Create(text, readOnly, contentType, componentModel, services);
+            if (extension is not null)
+            {
+                TextDiffControl.LoadLanguage(
+                    extension,
+                    (IVsInvisibleEditorManager)Package.GetGlobalService(typeof(SVsInvisibleEditorManager)),
+                    componentModel.GetService<IVsEditorAdaptersFactoryService>(),
+                    componentModel.GetService<ITextEditorFactoryService>(),
+                    services);
+            }
+
+            Pane Create(string text, bool readOnly) => Pane.Create(text, readOnly, contentType, extension, componentModel, services);
             var control = new MergeControl(
                 (DiffRapidPackage)package, layout, leftPath, basePath, rightPath, resultPath, left, saved,
                 Create(left.Text, readOnly: true),
@@ -213,9 +224,18 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
     // The result's extension decides first; when it names no specific type (a scratch name such as result.txt), the first
     // input with a specific type decides, so the panes are still coloured as code.
-    private static IContentType ContentTypeFor(IComponentModel componentModel, params string[] paths)
+    private static IContentType ContentTypeFor(IComponentModel componentModel, params string[] paths) =>
+        SpecificType(componentModel, paths).Type
+        ?? componentModel.GetService<IContentTypeRegistryService>().GetContentType("text");
+
+    // The extension (with its dot) that gives the panes a specific language, or null for plain text. The panes are
+    // backed by a temporary file of that extension: language services (Roslyn's C# colouring, for one) attach to
+    // documents with a file name, not to a bare in-memory buffer.
+    private static string? SpecificExtension(IComponentModel componentModel, params string[] paths) =>
+        SpecificType(componentModel, paths).Extension;
+
+    private static (IContentType? Type, string? Extension) SpecificType(IComponentModel componentModel, string[] paths)
     {
-        var text = componentModel.GetService<IContentTypeRegistryService>().GetContentType("text");
         foreach (var path in paths)
         {
             var extension = Path.GetExtension(path).TrimStart('.');
@@ -224,11 +244,11 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
                 : componentModel.GetService<IFileExtensionRegistryService>().GetContentTypeForExtension(extension);
             if (byExtension is not null && byExtension.TypeName is not ("UNKNOWN" or "text" or "plaintext"))
             {
-                return byExtension;
+                return (byExtension, "." + extension);
             }
         }
 
-        return text;
+        return (null, null);
     }
 
     public void Dispose()
@@ -1119,12 +1139,16 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     private sealed class Pane
     {
         private readonly IVsTextView _textView;
+        private object? _invisibleEditor;
+        private string? _backingFile;
 
-        private Pane(IVsTextView textView, IWpfTextViewHost host, ITextBuffer buffer)
+        private Pane(IVsTextView textView, IWpfTextViewHost host, ITextBuffer buffer, object? invisibleEditor, string? backingFile)
         {
             _textView = textView;
             Host = host;
             Buffer = buffer;
+            _invisibleEditor = invisibleEditor;
+            _backingFile = backingFile;
         }
 
         public IWpfTextViewHost Host { get; }
@@ -1137,14 +1161,27 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
         public bool HasFocus => Host.HostControl.IsKeyboardFocusWithin;
 
-        public static Pane Create(string text, bool readOnly, IContentType contentType, IComponentModel componentModel, OleServiceProvider services)
+        public static Pane Create(string text, bool readOnly, IContentType contentType, string? extension, IComponentModel componentModel, OleServiceProvider services)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             var adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
             var editorFactory = componentModel.GetService<ITextEditorFactoryService>();
 
-            var textBuffer = adapters.CreateVsTextBufferAdapter(services, contentType);
-            ErrorHandler.ThrowOnFailure(textBuffer.InitializeContent(text, text.Length));
+            IVsTextBuffer textBuffer;
+            object? invisibleEditor = null;
+            string? backingFile = null;
+            if (extension is not null && TryOpenBacked(text, extension, out var file, out var editor, out var lines))
+            {
+                backingFile = file;
+                invisibleEditor = editor;
+                textBuffer = lines;
+            }
+            else
+            {
+                textBuffer = adapters.CreateVsTextBufferAdapter(services, contentType);
+                ErrorHandler.ThrowOnFailure(textBuffer.InitializeContent(text, text.Length));
+            }
+
             if (readOnly)
             {
                 ErrorHandler.ThrowOnFailure(textBuffer.GetStateFlags(out var flags));
@@ -1197,7 +1234,47 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             }
 
             return new Pane(textView, host, adapters.GetDataBuffer(textBuffer)
-                ?? throw new InvalidOperationException("The editor buffer has no text buffer."));
+                ?? throw new InvalidOperationException("The editor buffer has no text buffer."), invisibleEditor, backingFile);
+        }
+
+        // Opens the text as a document of a temporary file, so the language service of its extension colours it.
+        // False (the caller then uses a plain buffer) when anything on the way fails.
+        private static bool TryOpenBacked(string text, string extension, out string file, out object editor, out IVsTextLines lines)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            file = string.Empty;
+            editor = null!;
+            lines = null!;
+            try
+            {
+                file = Commands.TemporaryFiles.Write(new UTF8Encoding(false).GetBytes(text), "merge", extension);
+                var manager = (IVsInvisibleEditorManager)Package.GetGlobalService(typeof(SVsInvisibleEditorManager));
+                ErrorHandler.ThrowOnFailure(manager.RegisterInvisibleEditor(file, null, (uint)_EDITORREGFLAGS.RIEF_ENABLECACHING, null, out var invisible));
+                editor = invisible;
+                var iid = typeof(IVsTextLines).GUID;
+                ErrorHandler.ThrowOnFailure(invisible.GetDocData(0, ref iid, out var docData));
+                try
+                {
+                    lines = (IVsTextLines)System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(docData);
+                }
+                finally
+                {
+                    System.Runtime.InteropServices.Marshal.Release(docData);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Diagnostics.LogWarning($"The merge panes could not be backed by a file; they will not be syntax coloured ({ex.Message}).");
+                if (editor is not null && System.Runtime.InteropServices.Marshal.IsComObject(editor))
+                {
+                    System.Runtime.InteropServices.Marshal.ReleaseComObject(editor);
+                }
+
+                Commands.TemporaryFiles.DeleteUnused(new[] { file });
+                return false;
+            }
         }
 
         // These options belong to the VS editor and are not in the public SDK; one that this version of
@@ -1219,6 +1296,19 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             if (!Host.IsClosed)
             {
                 _textView.CloseView();
+            }
+
+            // Releasing the editor drops the edit lock on the temporary document (edits to it are never saved).
+            if (_invisibleEditor is { } editor && System.Runtime.InteropServices.Marshal.IsComObject(editor))
+            {
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(editor);
+            }
+
+            _invisibleEditor = null;
+            if (_backingFile is not null)
+            {
+                Commands.TemporaryFiles.DeleteUnused(new[] { _backingFile });
+                _backingFile = null;
             }
         }
     }
