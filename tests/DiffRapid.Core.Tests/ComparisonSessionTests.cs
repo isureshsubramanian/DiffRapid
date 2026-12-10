@@ -14,8 +14,10 @@ public sealed class ComparisonSessionTests : IDisposable
     [Fact]
     public void A_session_round_trips_with_comments_and_anchors()
     {
+        // Outside the session file's folder, so the paths are saved as they are; absolute on every platform.
+        var outside = Path.Combine(Path.GetTempPath(), "elsewhere");
         var session = new ComparisonSession(
-            false, @"C:\a\left.txt", @"C:\a\right.txt",
+            false, Path.Combine(outside, "left.txt"), Path.Combine(outside, "right.txt"),
             new[] { new ReviewComment(ReviewSide.Right, 4, "why?") },
             new[] { new LineAnchor(0, 2), new LineAnchor(5, 9) });
         var file = Path.Combine(_root, "s.diffrapid");
@@ -31,7 +33,7 @@ public sealed class ComparisonSessionTests : IDisposable
     public void Relative_paths_are_resolved_against_the_session_file()
     {
         var file = Path.Combine(_root, "s.diffrapid");
-        File.WriteAllText(file, """{ "version": 1, "kind": "folder", "left": "a", "right": "..\\b" }""");
+        File.WriteAllText(file, """{ "version": 1, "kind": "folder", "left": "a", "right": "../b" }""");
         var loaded = ComparisonSession.Load(file);
         Assert.True(loaded.IsFolder);
         Assert.Equal(Path.Combine(_root, "a"), loaded.Left);
