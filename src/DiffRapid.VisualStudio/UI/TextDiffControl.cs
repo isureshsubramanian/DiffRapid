@@ -61,6 +61,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private readonly TextBlock _moved;
     private readonly FrameworkElement _metrics;
     private readonly FrameworkElement _movedMetric;
+    private readonly TextBlock _renamed;
+    private readonly FrameworkElement _renamedMetric;
     private readonly TextBlock _position = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _details = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly DispatcherTimer _recompareTimer;
@@ -74,39 +76,73 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
     private ITextSnapshot? _modelRightSnapshot;
     private int _currentDifference = -1;
     private bool _revealCurrentAfterCompare;
+    private (bool Left, int Line)? _lineToReveal;
     private bool? _copyAfterCompare;
     private bool _syncingScroll;
     private bool _disposed;
+
+    // Word wrap: the shared row heights that keep wrapped lines aligned, and whether a relayout is already queued.
+    private bool _wordWrap;
+
+    // Review notes added with the Comment button; they go into exported reports.
+    private readonly System.Collections.Generic.List<ReviewComment> _comments = new();
+    private WrapAlignment? _wrap;
+    private bool _wrapRelayoutQueued;
+
+    // Set when this comparison was opened from a folder comparison: buttons to move to the next changed file.
+    private readonly StackPanel _stepButtons = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+    private IChangedFileStepper? _stepper;
+
+    // Which pane had the keyboard last: clicking the Comment button takes the focus from both, so the pane cannot be asked then.
+    private bool _lastFocusedLeft;
+
+    // The files this comparison was opened for, kept so Save session can name them.
+    internal (string Left, string Right)? SessionSource { get; set; }
+
+    // Shown once in the footer, because the comparison rewrites that line when it finishes.
+    private string? _sessionNote;
+    private Button? _commentsButton;
+
+    // Lines matched by hand; they are forgotten when either file is edited, because line numbers move.
+    private readonly Button _clearAlignment;
 
     // The tab "Compare structure" opened, the canonical text it shows, and whether it is still being opened.
     private IVsWindowFrame? _structureFrame;
     private string? _structureKey;
     private bool _structureOpening;
 
-    private TextDiffControl(AsyncPackage package, Pane left, Pane right, CompareOptions options)
+    private TextDiffControl(AsyncPackage package, Pane left, Pane right, CompareOptions options, bool wordWrap)
     {
         _package = package;
         _left = left;
         _right = right;
+        _left.View.VisualElement.GotKeyboardFocus += (_, _) => _lastFocusedLeft = true;
+        _right.View.VisualElement.GotKeyboardFocus += (_, _) => _lastFocusedLeft = false;
         _options = options;
+        _clearAlignment = DiffTheme.CommandButton("Clear alignment", "Forget the lines matched by hand", ClearAlignment);
+        _clearAlignment.Visibility = Visibility.Collapsed;
+        _wordWrap = wordWrap;
 
         // The Whitespace toggle switches between exact compare and the configured ignore mode.
         _whitespaceWhenIgnored = options.Whitespace == WhitespaceMode.Compare ? WhitespaceMode.IgnoreChange : options.Whitespace;
         _leftHeader = new FileHeader("LEFT", left.Path, DiffTheme.RemovedBrush);
         _rightHeader = new FileHeader("RIGHT", right.Path, DiffTheme.AddedBrush);
 
-        FrameworkElement changed, added, removed, moved;
+        FrameworkElement changed, added, removed, moved, renamed;
         (changed, _changed) = DiffTheme.Metric(DiffTheme.ChangedBrush, "Lines changed on both sides");
         (added, _added) = DiffTheme.Metric(DiffTheme.AddedBrush, "Lines only in the right file");
         (removed, _removed) = DiffTheme.Metric(DiffTheme.RemovedBrush, "Lines only in the left file");
         (moved, _moved) = DiffTheme.Metric(DiffTheme.MovedBrush, "Blocks moved to another position");
+        (renamed, _renamed) = DiffTheme.Metric(DiffTheme.MovedBrush, "Names changed in several places");
         var metrics = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         metrics.Children.Add(changed);
         metrics.Children.Add(added);
         metrics.Children.Add(removed);
         metrics.Children.Add(moved);
+        metrics.Children.Add(renamed);
         _metrics = metrics;
         _movedMetric = moved;
+        _renamedMetric = renamed;
 
         SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
         SetResourceReference(TextElement.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
@@ -132,8 +168,8 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         _right.DirtyStateChanged += (_, _) => _rightHeader.SetDirty(_right.IsDirty);
         _leftHeader.SetDirty(_left.IsDirty);
         _rightHeader.SetDirty(_right.IsDirty);
-        _left.View.LayoutChanged += (_, _) => SyncScroll(_left, _right);
-        _right.View.LayoutChanged += (_, _) => SyncScroll(_right, _left);
+        _left.View.LayoutChanged += (_, _) => OnPaneLayoutChanged(_left, _right);
+        _right.View.LayoutChanged += (_, _) => OnPaneLayoutChanged(_right, _left);
         _overview.RowRequested += (_, row) => ScrollToRow(row);
         _left.View.Caret.PositionChanged += (_, e) => SelectDifferenceAt(_left, e.NewPosition.BufferPosition);
         _right.View.Caret.PositionChanged += (_, e) => SelectDifferenceAt(_right, e.NewPosition.BufferPosition);
@@ -168,7 +204,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
     }
 
-    public static async Task<TextDiffControl> CreateAsync(AsyncPackage package, string leftPath, string rightPath, CompareOptions options)
+    public static async Task<TextDiffControl> CreateAsync(AsyncPackage package, string leftPath, string rightPath, CompareOptions options, bool wordWrap = false)
     {
         await package.JoinableTaskFactory.SwitchToMainThreadAsync();
         Diagnostics.Step("Reading " + System.IO.Path.GetFileName(leftPath), () => EnsureText(leftPath));
@@ -183,11 +219,83 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         var editorFactory = componentModel.GetService<ITextEditorFactoryService>();
         var adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
 
+        LoadLanguage(Path.GetExtension(leftPath), invisibleEditors, adapters, editorFactory, services);
+        LoadLanguage(Path.GetExtension(rightPath), invisibleEditors, adapters, editorFactory, services);
         var left = Pane.Open(leftPath, invisibleEditors, adapters, editorFactory, services);
         var right = Pane.Open(rightPath, invisibleEditors, adapters, editorFactory, services);
-        var control = Diagnostics.Step("Building the comparison view", () => new TextDiffControl(package, left, right, options));
+        var control = Diagnostics.Step("Building the comparison view", () => new TextDiffControl(package, left, right, options, wordWrap));
+        control.ApplyWordWrapStyle();
         control.StartCompare();
         return control;
+    }
+
+    // The extensions whose language has been loaded in this Visual Studio session. UI thread only.
+    private static readonly HashSet<string> LoadedLanguages = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The first document of a language in a session makes Visual Studio load that language while the document is
+    /// opening, too late to colour that document. Opening and closing an empty file of the same type first takes that
+    /// hit, so the compared files are coloured. Does nothing after the first time for an extension.
+    /// </summary>
+    internal static void LoadLanguage(
+        string extension,
+        IVsInvisibleEditorManager invisibleEditors,
+        IVsEditorAdaptersFactoryService adapters,
+        ITextEditorFactoryService editorFactory,
+        OleServiceProvider services)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (extension.Length == 0 || !LoadedLanguages.Add(extension))
+        {
+            return;
+        }
+
+        string? file = null;
+        try
+        {
+            file = DiffRapid.VisualStudio.Commands.TemporaryFiles.Write(Array.Empty<byte>(), "language", extension);
+            Pane.Open(file, invisibleEditors, adapters, editorFactory, services).Close();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Only the colouring depends on this, so the comparison still opens.
+            Diagnostics.LogWarning($"The language for {extension} files could not be loaded early ({ex.Message}).");
+        }
+        finally
+        {
+            if (file is not null)
+            {
+                DiffRapid.VisualStudio.Commands.TemporaryFiles.DeleteUnused(new[] { file });
+            }
+        }
+    }
+
+    /// <summary>Shows buttons that open the next or previous changed file of the folder comparison this one came from.</summary>
+    internal void AttachStepper(IChangedFileStepper? stepper)
+    {
+        _stepper = stepper;
+        _stepButtons.Children.Clear();
+        if (stepper is null)
+        {
+            _stepButtons.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _stepButtons.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.GoToPrevious), "Open the previous changed file of the folder comparison", () => StepFile(-1)));
+        _stepButtons.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.GoToNext), "Open the next changed file of the folder comparison", () => StepFile(+1)));
+        _stepButtons.Children.Add(DiffTheme.Separator());
+        _stepButtons.Visibility = Visibility.Visible;
+    }
+
+    private void StepFile(int direction)
+    {
+        if (_stepper is not { } stepper || !stepper.CanStep(direction))
+        {
+            _position.Text = "There is no other changed file in the folder comparison";
+            return;
+        }
+
+        _package.JoinableTaskFactory.RunAsync(() => stepper.StepAsync(direction)).FileAndForget("DiffRapid/StepFile");
     }
 
     public void Dispose()
@@ -198,6 +306,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         }
 
         _disposed = true;
+        _stepper?.Released();
         _ai.Close();
         _recompareTimer.Stop();
         _compareCancellation?.Cancel();
@@ -249,6 +358,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.Filter, "Plugins"), "Compare the files after an unpacker or prediffers, such as PrettifyJson or SortLines, have transformed them", CompareWithPlugins));
         summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.IntellisenseLightBulb, "Explain"), "Ask the AI service set up in Tools > Options > DiffRapid > AI to explain these differences, risky changes first", Explain));
         summary.Children.Add(DiffTheme.Separator());
+        summary.Children.Add(_stepButtons);
         summary.Children.Add(_verdict);
         summary.Children.Add(_metrics);
         bar.Children.Add(summary);
@@ -268,6 +378,17 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
                 StartCompare();
             },
             _greyUnimportant));
+        settings.Children.Add(DiffTheme.Separator());
+
+        settings.Children.Add(DiffTheme.Caption("VIEW"));
+        settings.Children.Add(DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; lines beside each other stay aligned", SetWordWrap, _wordWrap));
+        settings.Children.Add(DiffTheme.CommandButton("Align lines", "Match the line the cursor is on in the left file with the line the cursor is on in the right file; the lines between matches are compared separately", AlignCursorLines));
+        settings.Children.Add(_clearAlignment);
+        settings.Children.Add(DiffTheme.CommandButton("Save session", "Save this comparison, with its comments and aligned lines, to reopen later (Tools > DiffRapid: Open Comparison Session)", SaveSession));
+        settings.Children.Add(DiffTheme.CommandButton("Comment", "Add a review note to the line the cursor is on; notes are included when you export a report", AddComment));
+        _commentsButton = DiffTheme.CommandButton("Comments", "Show, jump to or delete the review comments of this comparison", ShowComments);
+        _commentsButton.Visibility = Visibility.Collapsed;
+        settings.Children.Add(_commentsButton);
         settings.Children.Add(DiffTheme.Separator());
 
         settings.Children.Add(DiffTheme.Caption("ALGORITHM"));
@@ -344,8 +465,162 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         StartCompare();
     }
 
+    // Adds the pair of cursor lines to the hand-made alignment. A pair that would cross an earlier one replaces it.
+    private void AlignCursorLines()
+    {
+        var left = _left.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
+        var right = _right.View.Caret.Position.BufferPosition.GetContainingLine().LineNumber;
+
+        // The editor shows an empty line after a final line ending, which is not a line of the compared text.
+        if (left > LastTextLine(_left.Buffer.CurrentSnapshot) || right > LastTextLine(_right.Buffer.CurrentSnapshot))
+        {
+            _position.Text = "Put the cursor on a line with text in both files before choosing Align lines";
+            return;
+        }
+
+        var anchors = _options.Anchors
+            .Where(a => a.LeftLine != left && a.RightLine != right && (a.LeftLine < left) == (a.RightLine < right))
+            .Append(new LineAnchor(left, right))
+            .OrderBy(a => a.LeftLine)
+            .ToList();
+        _position.Text = $"Aligned line {left + 1} of the left file with line {right + 1} of the right file";
+        UpdateOptions(_options with { Anchors = anchors });
+        _clearAlignment.Visibility = Visibility.Visible;
+    }
+
+    // The note goes on the pane that has the keyboard focus, or had it last (the right one when neither ever did).
+    private void AddComment()
+    {
+        var left = _left.View.VisualElement.IsKeyboardFocusWithin || (!_right.View.VisualElement.IsKeyboardFocusWithin && _lastFocusedLeft);
+        var view = left ? _left.View : _right.View;
+        var line = view.Caret.Position.BufferPosition.GetContainingLine().LineNumber + 1;
+        var side = left ? ReviewSide.Left : ReviewSide.Right;
+        var dialog = new NoteDialog("Add a review comment", $"A note on line {line} of the {(left ? "left" : "right")} file, saved with exported reports.");
+        if (dialog.ShowModal() != true)
+        {
+            return;
+        }
+
+        _comments.Add(new ReviewComment(side, line, dialog.Note));
+        UpdateCommentsButton();
+        _position.Text = $"Comment added ({_comments.Count} in the next report)";
+    }
+
+    private void UpdateCommentsButton()
+    {
+        if (_commentsButton is null)
+        {
+            return;
+        }
+
+        _commentsButton.Content = $"Comments ({_comments.Count})";
+        _commentsButton.Visibility = _comments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowComments()
+    {
+        var dialog = new CommentsDialog(_comments);
+        if (dialog.ShowModal() != true)
+        {
+            return;
+        }
+
+        _comments.Clear();
+        _comments.AddRange(dialog.Remaining);
+        UpdateCommentsButton();
+        if (dialog.GoTo is not { } target)
+        {
+            return;
+        }
+
+        var pane = target.Side == ReviewSide.Left ? _left : _right;
+        var snapshot = pane.Buffer.CurrentSnapshot;
+        var line = snapshot.GetLineFromLineNumber(System.Math.Min(target.Line - 1, snapshot.LineCount - 1));
+        pane.View.Caret.MoveTo(line.Start);
+        pane.View.ViewScroller.EnsureSpanVisible(new Microsoft.VisualStudio.Text.SnapshotSpan(line.Start, 0), Microsoft.VisualStudio.Text.Editor.EnsureSpanVisibleOptions.AlwaysCenter);
+        pane.View.VisualElement.Focus();
+        _position.Text = $"Comment on {(target.Side == ReviewSide.Left ? "left" : "right")} line {target.Line}: {target.Text}";
+    }
+
+    // The last line number (from 0) that holds text: the line after a final line ending is empty and does not count.
+    private static int LastTextLine(Microsoft.VisualStudio.Text.ITextSnapshot snapshot)
+    {
+        var last = snapshot.LineCount - 1;
+        return last > 0 && snapshot.GetLineFromLineNumber(last).Length == 0 ? last - 1 : last;
+    }
+
+    private void SaveSession()
+    {
+        if (SessionSource is not { } source)
+        {
+            _position.Text = "This comparison cannot be saved as a session";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save comparison session",
+            FileName = UiText.SafeFileName(System.IO.Path.GetFileName(source.Left) + " vs " + System.IO.Path.GetFileName(source.Right)),
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            new ComparisonSession(false, source.Left, source.Right, _comments.ToList(), _options.Anchors).Save(dialog.FileName);
+            _position.Text = $"Saved the session to {dialog.FileName}";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _position.Text = "Could not save the session: " + ex.Message;
+        }
+    }
+
+    /// <summary>Restores the review comments and aligned lines of a reopened session; lines the files no longer have are dropped.</summary>
+    internal void ApplySession(ComparisonSession? session)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        _comments.AddRange(session.Comments);
+        UpdateCommentsButton();
+        var leftLines = _left.Buffer.CurrentSnapshot.LineCount;
+        var rightLines = _right.Buffer.CurrentSnapshot.LineCount;
+        var anchors = session.Anchors.Where(a => a.LeftLine < leftLines && a.RightLine < rightLines).ToList();
+        if (anchors.Count > 0)
+        {
+            _clearAlignment.Visibility = Visibility.Visible;
+            UpdateOptions(_options with { Anchors = anchors });
+        }
+
+        _sessionNote = $"Session restored: {_comments.Count} comments, {anchors.Count} aligned lines";
+        if (anchors.Count == 0)
+        {
+            UpdatePosition();
+        }
+    }
+
+    private void ClearAlignment()
+    {
+        _clearAlignment.Visibility = Visibility.Collapsed;
+        UpdateOptions(_options with { Anchors = System.Array.Empty<LineAnchor>() });
+    }
+
     private void OnBufferChanged(object sender, TextContentChangedEventArgs e)
     {
+        if (_options.Anchors.Count > 0)
+        {
+            _options = _options with { Anchors = System.Array.Empty<LineAnchor>() };
+            _clearAlignment.Visibility = Visibility.Collapsed;
+        }
+
         _recompareTimer.Stop();
         _recompareTimer.Start();
     }
@@ -364,9 +639,10 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         CommentSyntax? syntax = extension switch
         {
-            ".c" or ".h" or ".cpp" or ".hpp" or ".cc" or ".java" or ".js" or ".ts" or ".tsx" or ".jsx" or ".go" or ".rs" or ".swift" or ".kt" or ".scss" or ".less" or ".css" => CommentSyntax.CStyle,
-            ".ps1" or ".psm1" or ".py" or ".sh" or ".rb" or ".yml" or ".yaml" or ".toml" or ".ini" or ".editorconfig" => CommentSyntax.Hash,
-            ".sql" => CommentSyntax.Sql,
+            ".c" or ".h" or ".cpp" or ".hpp" or ".cc" or ".java" or ".js" or ".mjs" or ".cjs" or ".jsonc" or ".ts" or ".tsx" or ".jsx" or ".go" or ".rs" or ".swift" or ".kt" or ".kts"
+                or ".scala" or ".dart" or ".php" or ".vue" or ".scss" or ".less" or ".css" or ".proto" or ".fs" => CommentSyntax.CStyle,
+            ".ps1" or ".psm1" or ".py" or ".sh" or ".rb" or ".yml" or ".yaml" or ".toml" or ".ini" or ".editorconfig" or ".r" or ".pl" or ".dockerfile" => CommentSyntax.Hash,
+            ".sql" or ".lua" => CommentSyntax.Sql,
             ".xml" or ".xaml" or ".config" or ".csproj" or ".vbproj" or ".props" or ".targets" or ".resx" or ".html" or ".htm" or ".svg" => CommentSyntax.Xml,
             _ => null,
         };
@@ -375,7 +651,16 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             return null;
         }
 
-        var rules = new ImportanceRules { Comments = syntax };
+        // Re-wrapping and re-indenting do not matter where layout carries no meaning; in Python, YAML and the like it does.
+        var layoutMatters = ReferenceEquals(syntax, CommentSyntax.Hash) && extension is not (".ps1" or ".psm1" or ".sh" or ".r" or ".pl");
+        var rules = new ImportanceRules
+        {
+            Comments = syntax,
+            WhitespaceIsUnimportant = !layoutMatters,
+
+            // Code has string literals whose spaces matter; markup (XML, HTML) mixes prose and apostrophes.
+            WhitespaceInStringsMatters = !ReferenceEquals(syntax, CommentSyntax.Xml),
+        };
         return (result, cancellation) => ImportanceClassifier.Classify(result, rules, cancellation).Hunks
             .Where(h => h.Importance == Importance.Unimportant)
             .Select(h => h.HunkIndex);
@@ -436,6 +721,9 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         // Keep the position across re-compares; after a copy the same index is the next difference.
         _currentDifference = Math.Min(_currentDifference, model.HunkRows.Count - 1);
+        _wrap = _wordWrap ? new WrapAlignment(model.Rows.Count) : null;
+        model.Left.Wrap = _wrap;
+        model.Right.Wrap = _wrap;
         DiffPaneState.Set(_left.View, model.Left);
         DiffPaneState.Set(_right.View, model.Right);
         Relayout(_left.View);
@@ -477,6 +765,16 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             _removed.Text = $"{removed:N0} removed";
             _moved.Text = $"{moved:N0} moved";
             _movedMetric.Visibility = moved > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Renames repeated in several places: one number, with each rename and how much it explains in the tooltip.
+            var refactorings = model.Result.Refactorings;
+            var renames = refactorings.Groups.Where(g => g.Kind == RefactoringKind.Rename).ToList();
+            _renamed.Text = renames.Count == 1 ? "1 renamed" : $"{renames.Count:N0} renamed";
+            _renamedMetric.ToolTip = renames.Count == 0
+                ? null
+                : string.Join("\n", renames.Select(g => g.Summary))
+                    + $"\n{refactorings.MechanicalHunks.Count:N0} of {model.Result.DifferenceCount:N0} differences are only renames.";
+            _renamedMetric.Visibility = renames.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _metrics.Visibility = Visibility.Visible;
         }
 
@@ -492,6 +790,12 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             {
                 ScrollToRow(model.HunkRows[_currentDifference]);
             }
+        }
+
+        if (_lineToReveal is { } reveal)
+        {
+            _lineToReveal = null;
+            ShowLine(reveal.Left, reveal.Line);
         }
 
         if (_copyAfterCompare is { } toRight)
@@ -587,6 +891,7 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             RightLabel = rightLabel,
             Title = leftName + " ↔ " + rightName,
             GeneratedAt = DateTimeOffset.Now,
+            Comments = _comments.ToList(),
         };
 
         _position.Text = "Saving the report…";
@@ -984,6 +1289,11 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
             : _currentDifference < 0
                 ? $"{Plural(count, "difference")}  ·  press F8 or Alt+Down to step through them"
                 : $"Difference {_currentDifference + 1} of {count:N0}";
+        if (_sessionNote is not null && _model is not null)
+        {
+            _position.Text = _sessionNote + "  ·  " + _position.Text;
+            _sessionNote = null;
+        }
     }
 
     // Forces the editor to re-query line transforms and repaint adornments.
@@ -996,6 +1306,125 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
 
         var first = view.TextViewLines.FirstVisibleLine;
         view.DisplayTextLineContainingBufferPosition(first.Start, first.Top - view.ViewportTop, ViewRelativePosition.Top);
+    }
+
+    private void OnPaneLayoutChanged(Pane pane, Pane other)
+    {
+        if (MeasureWrap(pane))
+        {
+            QueueWrapRelayout();
+        }
+
+        SyncScroll(pane, other);
+    }
+
+    // The top of the pane's viewport, counted from the top of the aligned rows: in rows without word wrap, in
+    // line heights with it. The line is found through its first visual line, so a wrapped line is not mistaken
+    // for one that starts higher up.
+    private static double TopPosition(Pane pane, DiffPaneState state)
+    {
+        var height = pane.View.LineHeight;
+        var first = pane.View.TextViewLines.FirstVisibleLine;
+        var line = Math.Min(first.Start.GetContainingLine().LineNumber, state.LineCount - 1);
+        if (state.Wrap is not { } wrap)
+        {
+            return state.BlockTopRow(line) + ((pane.View.ViewportTop - first.Top) / height);
+        }
+
+        var snapshot = pane.View.TextSnapshot;
+        var lineStart = snapshot.GetLineFromLineNumber(Math.Min(line, snapshot.LineCount - 1)).Start;
+        var lineFirst = pane.View.TextViewLines.GetTextViewLineContainingBufferPosition(lineStart) ?? first;
+        return wrap.RowStart(state.BlockTopRow(line)) + ((pane.View.ViewportTop - lineFirst.Top) / height);
+    }
+
+    // Records how many visual lines each fully laid out source line took; true when a measurement changed.
+    private bool MeasureWrap(Pane pane)
+    {
+        var state = DiffPaneState.Get(pane.View);
+        if (state?.Wrap is not { } wrap || pane.View.TextViewLines is null)
+        {
+            return false;
+        }
+
+        var changed = false;
+        var count = 0;
+        var sawFirst = false;
+        foreach (var visualLine in pane.View.TextViewLines)
+        {
+            if (visualLine.IsFirstTextViewLineForSnapshotLine)
+            {
+                count = 0;
+                sawFirst = true;
+            }
+
+            count++;
+            if (!visualLine.IsLastTextViewLineForSnapshotLine)
+            {
+                continue;
+            }
+
+            var lineNumber = visualLine.Start.GetContainingLine().LineNumber;
+            if (sawFirst && lineNumber < state.LineCount)
+            {
+                changed |= wrap.Record(state.WrapSide, state.RowOfLine[lineNumber], count);
+            }
+
+            sawFirst = false;
+        }
+
+        return changed;
+    }
+
+    // A layout cannot be started from inside a layout, so the follow-up waits for the dispatcher.
+    private void QueueWrapRelayout()
+    {
+        if (_wrapRelayoutQueued || _disposed)
+        {
+            return;
+        }
+
+        _wrapRelayoutQueued = true;
+        _package.JoinableTaskFactory.RunAsync(async () =>
+        {
+            await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            await Task.Yield();
+            _wrapRelayoutQueued = false;
+            if (_disposed)
+            {
+                return;
+            }
+
+            Relayout(_left.View);
+            Relayout(_right.View);
+        }).FileAndForget("DiffRapid/WrapRelayout");
+    }
+
+    private void ApplyWordWrapStyle()
+    {
+        var style = _wordWrap ? WordWrapStyles.WordWrap : WordWrapStyles.None;
+        _left.View.Options.SetOptionValue(DefaultTextViewOptions.WordWrapStyleId, style);
+        _right.View.Options.SetOptionValue(DefaultTextViewOptions.WordWrapStyleId, style);
+    }
+
+    private void SetWordWrap(bool wrap)
+    {
+        if (_wordWrap == wrap)
+        {
+            return;
+        }
+
+        _wordWrap = wrap;
+        ApplyWordWrapStyle();
+        if (_model is { } model)
+        {
+            _wrap = wrap ? new WrapAlignment(model.Rows.Count) : null;
+            model.Left.Wrap = _wrap;
+            model.Right.Wrap = _wrap;
+        }
+
+        Relayout(_left.View);
+        Relayout(_right.View);
+        SyncScroll(_left, _right);
     }
 
     private void SyncScroll(Pane source, Pane target)
@@ -1017,27 +1446,50 @@ internal sealed class TextDiffControl : DockPanel, IComparisonView, IOleCommandT
         try
         {
             var height = source.View.LineHeight;
-            var first = source.View.TextViewLines.FirstVisibleLine;
-            var line = Math.Min(first.Start.GetContainingLine().LineNumber, sourceState.LineCount - 1);
-            var topRow = sourceState.BlockTopRow(line) + ((source.View.ViewportTop - first.Top) / height);
 
-            var targetLine = targetState.LineAtOrAfterRow((int)Math.Floor(topRow));
-            var offset = (targetState.BlockTopRow(targetLine) - topRow) * height;
+            // Without wrapping, a row is one line high. With it, rows differ in height, so the position is measured
+            // in line heights from the top and turned into a row on each side.
+            var topRow = TopPosition(source, sourceState);
+            var rowIndex = sourceState.Wrap is { } wrap ? wrap.RowAt(topRow) : (int)Math.Floor(topRow);
+            var targetLine = targetState.LineAtOrAfterRow(rowIndex);
+            var targetBlockTop = targetState.Wrap is { } targetWrap
+                ? targetWrap.RowStart(targetState.BlockTopRow(targetLine))
+                : targetState.BlockTopRow(targetLine);
+            var offset = (targetBlockTop - topRow) * height;
             var snapshotLine = target.View.TextSnapshot.GetLineFromLineNumber(Math.Min(targetLine, target.View.TextSnapshot.LineCount - 1));
             target.View.DisplayTextLineContainingBufferPosition(snapshotLine.Start, offset, ViewRelativePosition.Top);
             target.View.ViewportLeft = source.View.ViewportLeft;
 
             var leftPane = source == _left ? source : target;
             var leftState = DiffPaneState.Get(leftPane.View)!;
-            var leftFirst = leftPane.View.TextViewLines.FirstVisibleLine;
-            var leftLine = Math.Min(leftFirst.Start.GetContainingLine().LineNumber, leftState.LineCount - 1);
-            var leftTopRow = leftState.BlockTopRow(leftLine) + ((leftPane.View.ViewportTop - leftFirst.Top) / height);
-            _overview.SetViewport(leftTopRow, leftPane.View.ViewportHeight / height);
+            var leftTop = TopPosition(leftPane, leftState);
+            _overview.SetViewport(leftState.Wrap is { } leftWrap ? leftWrap.ToRow(leftTop) : leftTop, leftPane.View.ViewportHeight / height);
         }
         finally
         {
             _syncingScroll = false;
         }
+    }
+
+    /// <summary>Scrolls to a one-based line of one side, now or as soon as the first comparison has finished.</summary>
+    public void RevealLine(bool left, int line)
+    {
+        if (_model is null)
+        {
+            _lineToReveal = (left, line);
+            return;
+        }
+
+        ShowLine(left, line);
+    }
+
+    private void ShowLine(bool left, int number)
+    {
+        var pane = left ? _left : _right;
+        var snapshot = pane.Buffer.CurrentSnapshot;
+        var line = snapshot.GetLineFromLineNumber(Math.Max(0, Math.Min(number - 1, snapshot.LineCount - 1)));
+        pane.View.Caret.MoveTo(line.Start);
+        pane.View.ViewScroller.EnsureSpanVisible(new Microsoft.VisualStudio.Text.SnapshotSpan(line.Start, 0), Microsoft.VisualStudio.Text.Editor.EnsureSpanVisibleOptions.AlwaysCenter);
     }
 
     private void ScrollToRow(int row)

@@ -75,6 +75,7 @@ internal sealed class SelectFilesDialog : DialogWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         for (var i = 0; i < 5; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -140,7 +141,7 @@ internal sealed class SelectFilesDialog : DialogWindow
                 : Patching
                 ? "Choose a patch (unified diff or git diff) and where to apply it. Nothing is written until you review the preview and choose Apply."
                 : Folders
-                ? "Choose the two folders to compare. Results appear while the scan runs; double-click a file to compare it."
+                ? "Choose the two folders to compare. Results appear while the scan runs; double-click a file to compare it. A .zip, .nupkg or .vsix file, or folder@revision (for example src@HEAD~1), can stand in for a folder; those sides are read-only."
                 : "Choose the two files to compare side by side. Unsaved edits in open documents are included.",
             Margin = new Thickness(0, 4, 0, 0),
             TextWrapping = TextWrapping.Wrap,
@@ -215,7 +216,7 @@ internal sealed class SelectFilesDialog : DialogWindow
 
     private static string Normalize(string path) => path.Trim().Trim('"');
 
-    private bool Exists(string path) => Folders ? Directory.Exists(path) : File.Exists(path);
+    private bool Exists(string path) => Folders ? Directory.Exists(path) || DiffRapid.Core.Folders.FolderStaging.IsArchive(path) || DiffRapid.Core.Folders.FolderStaging.TrySplitRevision(path, out _, out _) : File.Exists(path);
 
     private void AddRow(Grid grid, int row, string label, TextBox box, string browseTitle)
     {
@@ -245,6 +246,31 @@ internal sealed class SelectFilesDialog : DialogWindow
         Grid.SetRow(browse, row);
         Grid.SetColumn(browse, 2);
         grid.Children.Add(browse);
+
+        // The folder picker cannot show files, so a folder comparison also offers a picker for an archive.
+        if (Folders)
+        {
+            var archive = DialogButton("Archive…", (_, _) =>
+            {
+                var current = Normalize(box.Text);
+                var start = Directory.Exists(current) ? current : SafeDirectory(current);
+                var dialog = new OpenFileDialog
+                {
+                    Title = browseTitle,
+                    CheckFileExists = true,
+                    Filter = "Archives (*.zip;*.nupkg;*.vsix;*.jar;*.war)|*.zip;*.nupkg;*.vsix;*.jar;*.war|All files (*.*)|*.*",
+                    InitialDirectory = start ?? string.Empty,
+                };
+                if (dialog.ShowDialog(this) == true)
+                {
+                    box.Text = dialog.FileName;
+                }
+            });
+            archive.Margin = new Thickness(6, 0, 0, 8);
+            Grid.SetRow(archive, row);
+            Grid.SetColumn(archive, 3);
+            grid.Children.Add(archive);
+        }
     }
 
     private string? BrowseForFile(string title, string? start, string current)

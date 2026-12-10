@@ -78,13 +78,54 @@ internal sealed class DiffHighlighter
         _layer.RemoveAllAdornments();
     }
 
+    private bool _redrawQueued;
+
     private void Redraw()
     {
-        if (_view.IsClosed || _view.InLayout)
+        if (_view.IsClosed)
         {
             return;
         }
 
+        if (_view.InLayout)
+        {
+            // Drawing now would add adornments in the middle of a layout. The layout that is running may be the last
+            // one (the first layout of a new view often is), so nothing would draw them afterwards: try again once it ends.
+            QueueRedraw();
+            return;
+        }
+
+        try
+        {
+            Draw();
+        }
+        catch (System.Exception ex) when (ex is not System.OperationCanceledException)
+        {
+            // A failure here must not stop the editor's layout, but it must not hide the highlights silently either.
+            Diagnostics.LogError(ex);
+        }
+    }
+
+    private void QueueRedraw()
+    {
+        if (_redrawQueued)
+        {
+            return;
+        }
+
+        _redrawQueued = true;
+        // Runs after the current layout on the view's own thread; there is nothing to await.
+#pragma warning disable VSTHRD001, VSTHRD110
+        _view.VisualElement.Dispatcher.BeginInvoke(new System.Action(() =>
+        {
+            _redrawQueued = false;
+            Redraw();
+        }), System.Windows.Threading.DispatcherPriority.Background);
+#pragma warning restore VSTHRD001, VSTHRD110
+    }
+
+    private void Draw()
+    {
         _layer.RemoveAllAdornments();
         var state = DiffPaneState.Get(_view);
         if (state is null)

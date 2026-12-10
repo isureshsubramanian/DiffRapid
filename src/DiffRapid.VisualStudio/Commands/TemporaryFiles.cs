@@ -29,6 +29,18 @@ internal static class TemporaryFiles
 
     private static string Root => Path.Combine(Path.GetTempPath(), "DiffRapid");
 
+    /// <summary>
+    /// Creates an empty temporary folder under the same root, with the same owner marker, so the start-up sweep removes it
+    /// once it is old and no Visual Studio uses it; for callers that write several files (View Patch).
+    /// </summary>
+    public static string NewFolder()
+    {
+        var folder = Path.Combine(Root, Guid.NewGuid().ToString("N").Substring(0, FolderNameLength));
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, OwnerMarkerPrefix + CurrentProcessId.ToString(CultureInfo.InvariantCulture)), Array.Empty<byte>());
+        return folder;
+    }
+
     /// <summary>Writes bytes as they are to a new temporary folder under a readable name and returns the path.</summary>
     public static string Write(byte[] content, string name, string extension)
     {
@@ -247,6 +259,9 @@ internal static class TemporaryFiles
     // Only the files directly in the folder are deleted, then the folder if it is empty: these folders never hold
     // subfolders, so anything else (and any link) is not ours and is left in place. A link file is removed itself,
     // never what it points to.
+    /// <summary>Deletes a folder made by <see cref="NewFolder"/> that is no longer needed; best effort.</summary>
+    public static void DeleteFolder(string path) => TryDeleteFolder(path);
+
     private static void TryDeleteFolder(string path)
     {
         try

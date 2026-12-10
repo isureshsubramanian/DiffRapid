@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using DiffRapid.Core.Comparison;
 using DiffRapid.Core.Folders;
@@ -32,6 +33,9 @@ internal static partial class Program
             RightLabel = rightLabel,
             Title = "Comparison of " + Path.GetFileName(rightLabel),
             ContextLines = args.IntValue("context", 3),
+            Comments = args.Values("comment").Select(c =>
+                ReviewComment.TryParse(c, out var parsed) ? parsed!
+                    : throw new UsageException($"--comment needs l:<line>:<text> or r:<line>:<text>, not '{c}'.")).ToList(),
         };
         void Write(Stream stream)
         {

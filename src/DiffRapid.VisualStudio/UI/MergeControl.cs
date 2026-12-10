@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using DiffRapid.Ai;
 using DiffRapid.Core.Comparison;
@@ -66,7 +67,14 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     private bool _applyingEdit;
     private bool _overwriteConfirmed;
     private bool _syncingScroll;
+
+    // Word wrap keeps the three source panes aligned: a row is as tall as the tallest of its three sides.
+    private bool _wordWrap;
+    private WrapAlignment? _wrap;
+    private bool _wrapRelayoutQueued;
+    private ToggleButton? _wrapToggle;
     private bool _disposed;
+    private readonly DiffRapidPackage _package;
 
     private MergeControl(
         DiffRapidPackage package,
@@ -82,6 +90,7 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         Pane right,
         Pane result)
     {
+        _package = package;
         _layout = layout;
         _resultPath = resultPath;
         _overwrittenInput = new[] { (leftPath, "left"), (basePath, "base"), (rightPath, "right") }
@@ -96,6 +105,9 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         _base = @base;
         _right = right;
         _result = result;
+        layout.Left.WrapSide = 0;
+        layout.Base.WrapSide = 1;
+        layout.Right.WrapSide = 2;
         DiffPaneState.Set(_left.View, layout.Left);
         DiffPaneState.Set(_base.View, layout.Base);
         DiffPaneState.Set(_right.View, layout.Right);
@@ -125,7 +137,15 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
         foreach (var source in new[] { _left, _base, _right })
         {
-            source.View.LayoutChanged += (_, _) => SyncScroll(source.View);
+            source.View.LayoutChanged += (_, _) =>
+            {
+                if (MeasureWrap(source))
+                {
+                    QueueWrapRelayout();
+                }
+
+                SyncScroll(source.View);
+            };
             source.View.Caret.PositionChanged += (_, e) => SelectChunkAt(source.View, e.NewPosition.BufferPosition);
         }
 
@@ -142,7 +162,7 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         Loaded += OnFirstLoaded;
     }
 
-    public static async Task<MergeControl> CreateAsync(AsyncPackage package, string leftPath, string basePath, string rightPath, string resultPath, CompareOptions options)
+    public static async Task<MergeControl> CreateAsync(AsyncPackage package, string leftPath, string basePath, string rightPath, string resultPath, CompareOptions options, bool wordWrap = false)
     {
         var (left, @base, right, saved) = await Task.Run(() =>
         {
@@ -160,18 +180,31 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             ?? throw new InvalidOperationException("Component model is unavailable."));
         var services = (OleServiceProvider)(await package.GetServiceAsync(typeof(OleServiceProvider))
             ?? throw new InvalidOperationException("The service provider is unavailable."));
-        var contentType = ContentTypeFor(resultPath, componentModel);
+        var contentType = ContentTypeFor(componentModel, resultPath, leftPath, basePath, rightPath);
+        var extension = SpecificExtension(componentModel, resultPath, leftPath, basePath, rightPath);
 
         return Diagnostics.Step("Building the merge view", () =>
         {
-            Pane Create(string text, bool readOnly) => Pane.Create(text, readOnly, contentType, componentModel, services);
-            return new MergeControl(
+            if (extension is not null)
+            {
+                TextDiffControl.LoadLanguage(
+                    extension,
+                    (IVsInvisibleEditorManager)Package.GetGlobalService(typeof(SVsInvisibleEditorManager)),
+                    componentModel.GetService<IVsEditorAdaptersFactoryService>(),
+                    componentModel.GetService<ITextEditorFactoryService>(),
+                    services);
+            }
+
+            Pane Create(string text, bool readOnly) => Pane.Create(text, readOnly, contentType, extension, componentModel, services);
+            var control = new MergeControl(
                 (DiffRapidPackage)package, layout, leftPath, basePath, rightPath, resultPath, left, saved,
                 Create(left.Text, readOnly: true),
                 Create(@base.Text, readOnly: true),
                 Create(right.Text, readOnly: true),
                 // The result starts as the automatic merge, with conflict markers where a choice is needed.
                 Create(layout.Session.ToText(Labels(leftPath, basePath, rightPath)), readOnly: false));
+            control.SetWordWrap(wordWrap);
+            return control;
         });
     }
 
@@ -189,15 +222,33 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         return text;
     }
 
-    private static IContentType ContentTypeFor(string path, IComponentModel componentModel)
+    // The result's extension decides first; when it names no specific type (a scratch name such as result.txt), the first
+    // input with a specific type decides, so the panes are still coloured as code.
+    private static IContentType ContentTypeFor(IComponentModel componentModel, params string[] paths) =>
+        SpecificType(componentModel, paths).Type
+        ?? componentModel.GetService<IContentTypeRegistryService>().GetContentType("text");
+
+    // The extension (with its dot) that gives the panes a specific language, or null for plain text. The panes are
+    // backed by a temporary file of that extension: language services (Roslyn's C# colouring, for one) attach to
+    // documents with a file name, not to a bare in-memory buffer.
+    private static string? SpecificExtension(IComponentModel componentModel, params string[] paths) =>
+        SpecificType(componentModel, paths).Extension;
+
+    private static (IContentType? Type, string? Extension) SpecificType(IComponentModel componentModel, string[] paths)
     {
-        var extension = Path.GetExtension(path).TrimStart('.');
-        var byExtension = extension.Length == 0
-            ? null
-            : componentModel.GetService<IFileExtensionRegistryService>().GetContentTypeForExtension(extension);
-        return byExtension is null || byExtension.TypeName == "UNKNOWN"
-            ? componentModel.GetService<IContentTypeRegistryService>().GetContentType("text")
-            : byExtension;
+        foreach (var path in paths)
+        {
+            var extension = Path.GetExtension(path).TrimStart('.');
+            var byExtension = extension.Length == 0
+                ? null
+                : componentModel.GetService<IFileExtensionRegistryService>().GetContentTypeForExtension(extension);
+            if (byExtension is not null && byExtension.TypeName is not ("UNKNOWN" or "text" or "plaintext"))
+            {
+                return (byExtension, "." + extension);
+            }
+        }
+
+        return (null, null);
     }
 
     public void Dispose()
@@ -244,6 +295,9 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         commands.Children.Add(DiffTheme.CommandButton(Label("Right + left"), "Resolve the current conflict with the right lines followed by the left lines", () => ResolveCurrent(MergeResolution.RightThenLeft)));
         commands.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.Undo, "Reset"), "Put the conflict markers back for the current conflict, discarding its edits", () => ResolveCurrent(MergeResolution.Unresolved)));
         commands.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.IntellisenseLightBulb, "Propose"), "Ask the AI service set up in Tools > Options > DiffRapid > AI to propose a resolution of the current conflict; nothing changes until you choose Use proposal", ProposeResolution));
+        commands.Children.Add(DiffTheme.Separator());
+        _wrapToggle = DiffTheme.OptionToggle("Wrap", "Wrap long lines instead of scrolling sideways; the left, base and right lines beside each other stay aligned", SetWordWrap, _wordWrap);
+        commands.Children.Add(_wrapToggle);
         commands.Children.Add(DiffTheme.Separator());
         commands.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save"), "Save the merged result (Ctrl+S)", Save));
         commands.Children.Add(DiffTheme.Separator());
@@ -615,7 +669,10 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     // Settles only what is safe; the rest keep their markers and the position line says how many remain.
     private void AutoResolve()
     {
-        var resolved = ConflictResolver.ResolveSimple(_layout.Session);
+        // C# files also get the member-level resolver, which settles conflicts that line rules cannot.
+        IStructuralConflictResolver? structural = string.Equals(Path.GetExtension(_resultPath), ".cs", StringComparison.OrdinalIgnoreCase)
+            ? new DiffRapid.Semantic.CSharpConflictResolver() : null;
+        var resolved = ConflictResolver.ResolveSimple(_layout.Session, structural);
         if (resolved.Count > 0)
         {
             ReplaceChunks(resolved.Select(r => r.Chunk));
@@ -864,6 +921,7 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     }
 
     /// <summary>Aligned row at the top of a source pane, with the fraction of a row scrolled past.</summary>
+    // Without word wrap the position is in rows; with it, rows differ in height, so it is in line heights from the top.
     private static double? TopRow(IWpfTextView view)
     {
         var state = DiffPaneState.Get(view);
@@ -874,8 +932,25 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
         var first = view.TextViewLines.FirstVisibleLine;
         var line = Math.Min(first.Start.GetContainingLine().LineNumber, state.LineCount - 1);
-        return state.BlockTopRow(line) + ((view.ViewportTop - first.Top) / view.LineHeight);
+        if (state.Wrap is not { } wrap)
+        {
+            return state.BlockTopRow(line) + ((view.ViewportTop - first.Top) / view.LineHeight);
+        }
+
+        // Found through the line's first visual line, so a wrapped line is not mistaken for one that starts higher up.
+        var snapshot = view.TextSnapshot;
+        var lineStart = snapshot.GetLineFromLineNumber(Math.Min(line, snapshot.LineCount - 1)).Start;
+        var lineFirst = view.TextViewLines.GetTextViewLineContainingBufferPosition(lineStart) ?? first;
+        return wrap.RowStart(state.BlockTopRow(line)) + ((view.ViewportTop - lineFirst.Top) / view.LineHeight);
     }
+
+    // The aligned row at a position from TopRow.
+    private static int RowIndexAt(DiffPaneState state, double position) =>
+        state.Wrap is { } wrap ? wrap.RowAt(position) : (int)Math.Floor(position);
+
+    // The position (see TopRow) at which an aligned row starts.
+    private static double PositionOfRow(DiffPaneState state, int row) =>
+        state.Wrap is { } wrap ? wrap.RowStart(row) : row;
 
     private static void ShowRow(IWpfTextView view, double topRow)
     {
@@ -885,8 +960,8 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             return;
         }
 
-        var line = state.LineAtOrAfterRow((int)Math.Floor(topRow));
-        var offset = (state.BlockTopRow(line) - topRow) * view.LineHeight;
+        var line = state.LineAtOrAfterRow(RowIndexAt(state, topRow));
+        var offset = (PositionOfRow(state, state.BlockTopRow(line)) - topRow) * view.LineHeight;
         var snapshotLine = view.TextSnapshot.GetLineFromLineNumber(Math.Min(line, view.TextSnapshot.LineCount - 1));
         view.DisplayTextLineContainingBufferPosition(snapshotLine.Start, offset, ViewRelativePosition.Top);
     }
@@ -913,11 +988,13 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
             // The result follows at the same place within the chunk at the top of the source panes, unless
             // it is being edited.
-            var chunk = _layout.ChunkAtRow((int)Math.Floor(topRow));
+            var sourceState = DiffPaneState.Get(source)!;
+            var topRowIndex = RowIndexAt(sourceState, topRow);
+            var chunk = _layout.ChunkAtRow(topRowIndex);
             var result = _result.View;
             if (!_result.HasFocus && chunk >= 0 && chunk < _ranges.Count && !result.InLayout && result.TextViewLines is not null)
             {
-                var into = (int)Math.Floor(topRow) - _layout.ChunkFirstRow[chunk];
+                var into = topRowIndex - _layout.ChunkFirstRow[chunk];
                 var range = _ranges[chunk];
                 ShowRow(result, range.Start + Math.Max(0, Math.Min(into, range.Count - 1)));
             }
@@ -937,8 +1014,100 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
         }
 
         // Leave a third of the pane above the conflict for context.
-        ShowRow(view, Math.Max(0, row - (view.ViewportHeight / 3 / view.LineHeight)));
+        var state = DiffPaneState.Get(view);
+        var position = state is null ? row : PositionOfRow(state, row);
+        ShowRow(view, Math.Max(0, position - (view.ViewportHeight / 3 / view.LineHeight)));
         SyncScroll(view);
+    }
+
+    // Records how many visual lines each fully laid out source line of a source pane took; true when one changed.
+    private bool MeasureWrap(Pane pane)
+    {
+        var state = DiffPaneState.Get(pane.View);
+        if (state?.Wrap is not { } wrap || pane.View.TextViewLines is null)
+        {
+            return false;
+        }
+
+        var changed = false;
+        var count = 0;
+        var sawFirst = false;
+        foreach (var visualLine in pane.View.TextViewLines)
+        {
+            if (visualLine.IsFirstTextViewLineForSnapshotLine)
+            {
+                count = 0;
+                sawFirst = true;
+            }
+
+            count++;
+            if (!visualLine.IsLastTextViewLineForSnapshotLine)
+            {
+                continue;
+            }
+
+            var lineNumber = visualLine.Start.GetContainingLine().LineNumber;
+            if (sawFirst && lineNumber < state.LineCount)
+            {
+                changed |= wrap.Record(state.WrapSide, state.RowOfLine[lineNumber], count);
+            }
+
+            sawFirst = false;
+        }
+
+        return changed;
+    }
+
+    // A layout cannot be started from inside a layout, so the follow-up waits for the dispatcher.
+    private void QueueWrapRelayout()
+    {
+        if (_wrapRelayoutQueued || _disposed)
+        {
+            return;
+        }
+
+        _wrapRelayoutQueued = true;
+        _package.JoinableTaskFactory.RunAsync(async () =>
+        {
+            await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            await Task.Yield();
+            _wrapRelayoutQueued = false;
+            if (_disposed)
+            {
+                return;
+            }
+
+            foreach (var pane in new[] { _left, _base, _right })
+            {
+                Relayout(pane.View);
+            }
+        }).FileAndForget("DiffRapid/MergeWrapRelayout");
+    }
+
+    /// <summary>Turns word wrap on or off for all four panes; the three source panes stay aligned row by row.</summary>
+    public void SetWordWrap(bool wrap)
+    {
+        if (_wordWrap == wrap && (_wrap is not null) == wrap)
+        {
+            return;
+        }
+
+        _wordWrap = wrap;
+        if (_wrapToggle is not null && _wrapToggle.IsChecked != wrap)
+        {
+            _wrapToggle.IsChecked = wrap;
+        }
+
+        _wrap = wrap ? new WrapAlignment(_layout.Rows.Count, sides: 3) : null;
+        _layout.Left.Wrap = _wrap;
+        _layout.Base.Wrap = _wrap;
+        _layout.Right.Wrap = _wrap;
+        var style = wrap ? WordWrapStyles.WordWrap : WordWrapStyles.None;
+        foreach (var pane in new[] { _left, _base, _right, _result })
+        {
+            pane.View.Options.SetOptionValue(DefaultTextViewOptions.WordWrapStyleId, style);
+            Relayout(pane.View);
+        }
     }
 
     /// <summary>Scrolls the result so the current conflict's lines are in view and puts the caret there.</summary>
@@ -970,12 +1139,16 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
     private sealed class Pane
     {
         private readonly IVsTextView _textView;
+        private object? _invisibleEditor;
+        private string? _backingFile;
 
-        private Pane(IVsTextView textView, IWpfTextViewHost host, ITextBuffer buffer)
+        private Pane(IVsTextView textView, IWpfTextViewHost host, ITextBuffer buffer, object? invisibleEditor, string? backingFile)
         {
             _textView = textView;
             Host = host;
             Buffer = buffer;
+            _invisibleEditor = invisibleEditor;
+            _backingFile = backingFile;
         }
 
         public IWpfTextViewHost Host { get; }
@@ -988,14 +1161,27 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
 
         public bool HasFocus => Host.HostControl.IsKeyboardFocusWithin;
 
-        public static Pane Create(string text, bool readOnly, IContentType contentType, IComponentModel componentModel, OleServiceProvider services)
+        public static Pane Create(string text, bool readOnly, IContentType contentType, string? extension, IComponentModel componentModel, OleServiceProvider services)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             var adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
             var editorFactory = componentModel.GetService<ITextEditorFactoryService>();
 
-            var textBuffer = adapters.CreateVsTextBufferAdapter(services, contentType);
-            ErrorHandler.ThrowOnFailure(textBuffer.InitializeContent(text, text.Length));
+            IVsTextBuffer textBuffer;
+            object? invisibleEditor = null;
+            string? backingFile = null;
+            if (extension is not null && TryOpenBacked(text, extension, out var file, out var editor, out var lines))
+            {
+                backingFile = file;
+                invisibleEditor = editor;
+                textBuffer = lines;
+            }
+            else
+            {
+                textBuffer = adapters.CreateVsTextBufferAdapter(services, contentType);
+                ErrorHandler.ThrowOnFailure(textBuffer.InitializeContent(text, text.Length));
+            }
+
             if (readOnly)
             {
                 ErrorHandler.ThrowOnFailure(textBuffer.GetStateFlags(out var flags));
@@ -1048,7 +1234,47 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             }
 
             return new Pane(textView, host, adapters.GetDataBuffer(textBuffer)
-                ?? throw new InvalidOperationException("The editor buffer has no text buffer."));
+                ?? throw new InvalidOperationException("The editor buffer has no text buffer."), invisibleEditor, backingFile);
+        }
+
+        // Opens the text as a document of a temporary file, so the language service of its extension colours it.
+        // False (the caller then uses a plain buffer) when anything on the way fails.
+        private static bool TryOpenBacked(string text, string extension, out string file, out object editor, out IVsTextLines lines)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            file = string.Empty;
+            editor = null!;
+            lines = null!;
+            try
+            {
+                file = Commands.TemporaryFiles.Write(new UTF8Encoding(false).GetBytes(text), "merge", extension);
+                var manager = (IVsInvisibleEditorManager)Package.GetGlobalService(typeof(SVsInvisibleEditorManager));
+                ErrorHandler.ThrowOnFailure(manager.RegisterInvisibleEditor(file, null, (uint)_EDITORREGFLAGS.RIEF_ENABLECACHING, null, out var invisible));
+                editor = invisible;
+                var iid = typeof(IVsTextLines).GUID;
+                ErrorHandler.ThrowOnFailure(invisible.GetDocData(0, ref iid, out var docData));
+                try
+                {
+                    lines = (IVsTextLines)System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(docData);
+                }
+                finally
+                {
+                    System.Runtime.InteropServices.Marshal.Release(docData);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Diagnostics.LogWarning($"The merge panes could not be backed by a file; they will not be syntax coloured ({ex.Message}).");
+                if (editor is not null && System.Runtime.InteropServices.Marshal.IsComObject(editor))
+                {
+                    System.Runtime.InteropServices.Marshal.ReleaseComObject(editor);
+                }
+
+                Commands.TemporaryFiles.DeleteUnused(new[] { file });
+                return false;
+            }
         }
 
         // These options belong to the VS editor and are not in the public SDK; one that this version of
@@ -1070,6 +1296,19 @@ internal sealed class MergeControl : DockPanel, IComparisonView, IOleCommandTarg
             if (!Host.IsClosed)
             {
                 _textView.CloseView();
+            }
+
+            // Releasing the editor drops the edit lock on the temporary document (edits to it are never saved).
+            if (_invisibleEditor is { } editor && System.Runtime.InteropServices.Marshal.IsComObject(editor))
+            {
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(editor);
+            }
+
+            _invisibleEditor = null;
+            if (_backingFile is not null)
+            {
+                Commands.TemporaryFiles.DeleteUnused(new[] { _backingFile });
+                _backingFile = null;
             }
         }
     }

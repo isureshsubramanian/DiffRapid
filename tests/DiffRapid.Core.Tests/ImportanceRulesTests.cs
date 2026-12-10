@@ -214,3 +214,57 @@ public class ImportanceRulesTests
         }
     }
 }
+
+public class ReformatAndCommentTests
+{
+    private static HunkImportance Single(string left, string right, ImportanceRules rules)
+    {
+        var result = ImportanceClassifier.Classify(TextComparer.Compare(TextComparerTests.Doc(left), TextComparerTests.Doc(right), CompareOptions.Default), rules);
+        return Assert.Single(result.Hunks);
+    }
+
+    private static readonly ImportanceRules CStyle = new() { Comments = CommentSyntax.CStyle, WhitespaceIsUnimportant = true };
+
+    [Fact]
+    public void A_rewrapped_statement_with_a_new_comment_is_unimportant()
+    {
+        var hunk = Single("function f(a, b) { return a+b; }", "function f(a,\n   b) {\n  return a + b; // sum\n}", CStyle);
+        Assert.Equal(Importance.Unimportant, hunk.Importance);
+    }
+
+    [Fact]
+    public void A_changed_token_stays_important()
+    {
+        var hunk = Single("let x = a + b;", "let x = a - b; // changed", CStyle);
+        Assert.Equal(Importance.Important, hunk.Importance);
+    }
+}
+
+public class ImportanceStringWhitespaceTests
+{
+    private static Importance Classify(string left, string right, bool stringsMatter)
+    {
+        var rules = new ImportanceRules { WhitespaceIsUnimportant = true, WhitespaceInStringsMatters = stringsMatter };
+        var result = ImportanceClassifier.Classify(TextComparer.Compare(TextDocument.Parse(left), TextDocument.Parse(right)), rules);
+        return Assert.Single(result.Hunks).Importance;
+    }
+
+    [Fact]
+    public void Whitespace_inside_a_string_is_a_real_change_when_strings_matter()
+    {
+        Assert.Equal(Importance.Important, Classify("const label = \"a b\";\n", "const label = \"ab\";\n", stringsMatter: true));
+        Assert.Equal(Importance.Important, Classify("x = 'a  b'\n", "x = 'a b'\n", stringsMatter: true));
+    }
+
+    [Fact]
+    public void Whitespace_outside_strings_stays_unimportant_even_next_to_one()
+    {
+        Assert.Equal(Importance.Unimportant, Classify("const label = \"a b\";\n", "const  label=\"a b\" ;\n", stringsMatter: true));
+    }
+
+    [Fact]
+    public void Without_the_option_whitespace_in_a_string_is_still_unimportant()
+    {
+        Assert.Equal(Importance.Unimportant, Classify("const label = \"a b\";\n", "const label = \"ab\";\n", stringsMatter: false));
+    }
+}

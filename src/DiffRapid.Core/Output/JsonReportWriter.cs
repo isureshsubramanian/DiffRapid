@@ -33,7 +33,9 @@ namespace DiffRapid.Core.Output;
 ///       "leftLine": 3, "leftCount": 1, "rightLine": 3, "rightCount": 2,
 ///       "left": ["old text"], "right": ["new text", "more"] }
 ///   ],
-///   "moves": [ { "leftLine": 7, "rightLine": 2, "lineCount": 3 } ]
+///   "moves": [ { "leftLine": 7, "rightLine": 2, "lineCount": 3 } ],
+///   "refactorings": [                            // renames repeated on several lines, and moves
+///     { "kind": "rename", "summary": "Renamed 'a' to 'b' (3 lines)", "lineCount": 3, "hunks": [0, 2, 5] } ]
 /// }
 /// </code>
 /// <para>Folder comparison (<c>"kind": "folder"</c>):</para>
@@ -115,6 +117,40 @@ public static class JsonReportWriter
         }
 
         json.WriteEndArray();
+        json.WriteStartArray("refactorings");
+        foreach (var group in result.Refactorings.Groups)
+        {
+            json.WriteStartObject();
+            json.WriteString("kind", group.Kind == RefactoringKind.Rename ? "rename" : "move");
+            json.WriteString("summary", group.Summary);
+            json.WriteNumber("lineCount", group.LineCount);
+            json.WriteStartArray("hunks");
+            foreach (var index in group.Hunks)
+            {
+                json.WriteNumberValue(index);
+            }
+
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        if (options.Comments.Count > 0)
+        {
+            // Only present when the caller added review comments: [{ "side": "left|right", "line": 12, "text": "..." }].
+            json.WriteStartArray("comments");
+            foreach (var comment in options.Comments)
+            {
+                json.WriteStartObject();
+                json.WriteString("side", comment.Side == ReviewSide.Left ? "left" : "right");
+                json.WriteNumber("line", comment.Line);
+                json.WriteString("text", comment.Text);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+        }
+
         json.WriteEndObject();
         json.Flush();
     }

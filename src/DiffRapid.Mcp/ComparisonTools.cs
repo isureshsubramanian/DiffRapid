@@ -70,6 +70,7 @@ internal static class ComparisonTools
         var limited = new TextDiffResult(result.Left, result.Right, options, selected, []);
         var unified = Render(writer => UnifiedDiffWriter.Write(writer, limited, leftLabel, rightLabel, context), cancellationToken);
         var stats = CountLines(result, cancellationToken);
+        var refactorings = result.GetRefactorings(cancellationToken);
         return new
         {
             version = JsonReportWriter.SchemaVersion,
@@ -81,8 +82,15 @@ internal static class ComparisonTools
             lines = new { changed = stats.Changed, added = stats.Added, removed = stats.Removed },
             hunks,
             moves = result.MovedBlocks.Take(MaxEntries).Select(move => new { leftLine = move.LeftStart + 1, rightLine = move.RightStart + 1, lineCount = move.LineCount }).ToArray(),
+            refactorings = refactorings.Groups.Take(MaxEntries).Select(group => new
+            {
+                kind = group.Kind == RefactoringKind.Rename ? "rename" : "move",
+                summary = group.Summary,
+                lineCount = group.LineCount,
+            }).ToArray(),
             unifiedText = unified.Text,
-            truncated = budget.Truncated || unified.Truncated || hunks.Count < result.Hunks.Count || result.MovedBlocks.Count > MaxEntries,
+            truncated = budget.Truncated || unified.Truncated || hunks.Count < result.Hunks.Count || result.MovedBlocks.Count > MaxEntries
+                || refactorings.Groups.Count > MaxEntries,
         };
     }
 

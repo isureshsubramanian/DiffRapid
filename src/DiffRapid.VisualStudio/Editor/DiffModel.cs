@@ -136,6 +136,8 @@ internal sealed class DiffModel
             }
         }
 
+        // Found here, off the UI thread, and kept by the result for the view.
+        _ = result.Refactorings;
         return new DiffModel(result, rows, left, right, hunkRows);
     }
 

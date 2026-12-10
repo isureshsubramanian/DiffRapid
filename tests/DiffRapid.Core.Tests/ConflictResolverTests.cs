@@ -22,6 +22,9 @@ public class ConflictResolverTests
         var chunk = new MergeChunk(MergeChunkKind.Conflict, 0, 1, 0, 1, 0, 1);
         var session = new MergeSession(new MergeResult(Doc("a"), Doc("b"), Doc("b"), new[] { chunk }));
         var resolution = Assert.Single(ConflictResolver.ResolveSimple(session));
+        Assert.NotNull(ConflictResolver.ResolveSimple(session, default));
+        Func<ConflictTextResolution> compilesWithoutAmbiguity = () => ConflictResolver.ResolveConflictText("x", default);
+        Assert.NotNull(compilesWithoutAmbiguity);
         Assert.Equal(new SimpleResolution(0, SimpleResolutionKind.SameChange, MergeResolution.Left), resolution);
         Assert.Equal("b\n", session.ToText());
     }

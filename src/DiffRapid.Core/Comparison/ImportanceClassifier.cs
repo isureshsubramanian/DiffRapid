@@ -399,11 +399,41 @@ public static class ImportanceClassifier
             return sb.ToString();
         }
 
-        private static string RemoveWhitespace(string content)
+        private string RemoveWhitespace(string content)
         {
             var sb = new StringBuilder(content.Length);
-            foreach (var c in content)
+            char quote = '\0';
+            for (var i = 0; i < content.Length; i++)
             {
+                var c = content[i];
+                if (_rules.WhitespaceInStringsMatters)
+                {
+                    // Whitespace between a quote and its closing quote is part of the string and is kept; a backslash
+                    // escapes the next character. A quote that never closes keeps the rest of the line, which errs
+                    // towards reporting the difference.
+                    if (quote != '\0')
+                    {
+                        sb.Append(c);
+                        if (c == '\\' && i + 1 < content.Length)
+                        {
+                            sb.Append(content[++i]);
+                        }
+                        else if (c == quote)
+                        {
+                            quote = '\0';
+                        }
+
+                        continue;
+                    }
+
+                    if (c is '"' or '\'' or '`')
+                    {
+                        quote = c;
+                        sb.Append(c);
+                        continue;
+                    }
+                }
+
                 if (!char.IsWhiteSpace(c))
                 {
                     sb.Append(c);

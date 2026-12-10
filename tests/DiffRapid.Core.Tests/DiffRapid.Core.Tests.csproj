@@ -23,6 +23,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Pure layout arithmetic of the extension, compiled here so it can be tested without Visual Studio. -->
+    <Compile Include="..\..\src\DiffRapid.VisualStudio\Editor\WrapAlignment.cs" Link="Linked\WrapAlignment.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

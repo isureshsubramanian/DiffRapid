@@ -32,6 +32,18 @@ public sealed class TextDiffResult
 
     public IReadOnlyList<MovedBlock> MovedBlocks { get; }
 
+    private RefactoringReport? _refactorings;
+
+    /// <summary>
+    /// Renames and moves found in this comparison, computed on first use so a plain comparison pays nothing for it.
+    /// See <see cref="RefactoringDetector"/>.
+    /// </summary>
+    public RefactoringReport Refactorings => _refactorings ??= RefactoringDetector.Detect(this);
+
+    /// <summary>The same as <see cref="Refactorings"/>, but the search stops when <paramref name="cancellationToken"/> is cancelled (nothing is kept then).</summary>
+    public RefactoringReport GetRefactorings(System.Threading.CancellationToken cancellationToken) =>
+        _refactorings ??= RefactoringDetector.Detect(this, cancellationToken);
+
     public IEnumerable<DiffHunk> ImportantHunks => Hunks.Where(h => h.Significance == DiffSignificance.Important);
 
     public int DifferenceCount => ImportantHunks.Count();

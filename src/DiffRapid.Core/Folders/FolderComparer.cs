@@ -31,7 +31,7 @@ public static class FolderComparer
 
     private static readonly FileMeta Missing = new(0, DateTime.MinValue, 0, false);
 
-    private static readonly string[] NoiseFolders = { ".git", ".vs", ".idea", "bin", "obj", "node_modules", "packages", "TestResults" };
+    internal static readonly string[] NoiseFolders = { ".git", ".vs", ".idea", "bin", "obj", "node_modules", "packages", "TestResults" };
 
     /// <summary>
     /// Scans synchronously. Cancellation throws <see cref="OperationCanceledException"/>; IO failures become
@@ -651,7 +651,7 @@ public static class FolderComparer
     private sealed record Branch(string? RealPath, Branch? Parent, bool IsCycle);
 
     /// <summary>A file or folder glob: <c>*</c> and <c>?</c> stay within a path segment, <c>**</c> crosses segments.</summary>
-    private sealed class Mask
+    internal sealed class Mask
     {
         // The same limit as FolderFilter: a glob such as many "**" in a row can backtrack on a long path.
         private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);

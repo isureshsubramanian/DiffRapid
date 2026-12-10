@@ -8,6 +8,7 @@
 | System.Reflection.Metadata | MIT | Reading assembly metadata for the API compare (part of .NET; a package on .NET Standard 2.0) |
 | DocumentFormat.OpenXml | MIT | Reading Word, Excel and PowerPoint files as text (DiffRapid.Documents) |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | MIT | C# member matching and ignore-trivia compare (DiffRapid.Semantic) |
+| ZeroDep | Apache-2.0 | Reading PDF files as text (DiffRapid.Documents) |
 
 ## Build and test dependencies (not redistributed)
 

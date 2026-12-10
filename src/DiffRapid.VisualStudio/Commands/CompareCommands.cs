@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.ComponentModel.Design;
 using System.Threading.Tasks;
 using DiffRapid.Core.VersionControl;
@@ -145,6 +146,28 @@ internal static class CompareCommands
             applySelectedPatch.Visible = paths.Count == 1 && IsPatchFile(paths[0]);
         };
         commandService.AddCommand(applySelectedPatch);
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => ViewPatchAsync(package, null)),
+            new CommandID(PackageIds.CommandSet, PackageIds.ViewPatch)));
+
+        var viewSelectedPatch = new OleMenuCommand(
+            (_, _) => Run(package, () => ViewPatchAsync(package, SolutionSelection.GetSelectedFilePaths()[0])),
+            new CommandID(PackageIds.CommandSet, PackageIds.ViewSelectedPatch));
+        viewSelectedPatch.BeforeQueryStatus += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var paths = SolutionSelection.GetSelectedFilePaths();
+            viewSelectedPatch.Visible = paths.Count == 1 && IsPatchFile(paths[0]);
+        };
+        commandService.AddCommand(viewSelectedPatch);
+
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => OpenSessionAsync(package)),
+            new CommandID(PackageIds.CommandSet, PackageIds.OpenSession)));
+
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => ChangeMapAsync(package)),
+            new CommandID(PackageIds.CommandSet, PackageIds.ChangeMap)));
     }
 
     /// <summary>
@@ -167,6 +190,126 @@ internal static class CompareCommands
         await package.OpenComparisonAsync(saved, path);
     }
 
+
+    /// <summary>
+    /// Shows a patch without applying it: one file opens as a text comparison of its before and after text, several
+    /// open as a folder comparison of the two sets, where a double-click compares one file.
+    /// </summary>
+    private static async Task ViewPatchAsync(DiffRapidPackage package, string? patchPath)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (patchPath is null)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose a patch to view",
+                Filter = "Patch files (*.patch;*.diff)|*.patch;*.diff|All files (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            patchPath = dialog.FileName;
+        }
+
+        var path = patchPath;
+        var export = await Task.Run(
+            () =>
+            {
+                var views = DiffRapid.Core.Patching.PatchView.Build(DiffRapid.Core.Patching.Patch.ParseFile(path));
+                var folder = TemporaryFiles.NewFolder();
+                try
+                {
+                    var exported = DiffRapid.Core.Patching.PatchView.Export(views, folder);
+                    if (exported.Files.Count == 0)
+                    {
+                        TemporaryFiles.DeleteFolder(folder);
+                    }
+
+                    return exported;
+                }
+                catch
+                {
+                    // A partial export holds half a patch's text; it is not left behind.
+                    TemporaryFiles.DeleteFolder(folder);
+                    throw;
+                }
+            },
+            package.DisposalToken);
+        if (export.Files.Count == 0)
+        {
+            ShowMessage(package, "The patch has no text files to show.");
+            return;
+        }
+
+        if (export.Files.Count == 1)
+        {
+            var relative = export.Files[0].Replace('/', System.IO.Path.DirectorySeparatorChar);
+            await package.OpenComparisonAsync(System.IO.Path.Combine(export.BeforeFolder, relative), System.IO.Path.Combine(export.AfterFolder, relative));
+            return;
+        }
+
+        await package.OpenFolderComparisonAsync(export.BeforeFolder, export.AfterFolder);
+    }
+
+    /// <summary>Reopens a comparison saved with Save session, with its review comments and aligned lines.</summary>
+    private static async Task OpenSessionAsync(DiffRapidPackage package)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open a comparison session",
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var file = dialog.FileName;
+        var session = await Task.Run(() => DiffRapid.Core.Output.ComparisonSession.Load(file), package.DisposalToken);
+        // A session file can name any path. Sides outside its own folder are shown first, so a file received from someone
+        // else cannot open (or probe) other places unseen.
+        var sessionFolder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file))!.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        var outside = new[] { session.Left, session.Right }
+            .Where(p => !System.IO.Path.GetFullPath(p).StartsWith(sessionFolder, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (outside.Count > 0)
+        {
+            var answer = VsShellUtilities.ShowMessageBox(
+                package,
+                "This session opens paths outside its own folder:\n\n" + string.Join("\n", outside) + "\n\nOpen them?",
+                "DiffRapid",
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGICON.OLEMSGICON_QUERY,
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                Microsoft.VisualStudio.Shell.Interop.OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+            if (answer != 6)
+            {
+                return;
+            }
+        }
+
+        var missing = session.IsFolder
+            ? (!System.IO.Directory.Exists(session.Left) ? session.Left : !System.IO.Directory.Exists(session.Right) ? session.Right : null)
+            : (!System.IO.File.Exists(session.Left) ? session.Left : !System.IO.File.Exists(session.Right) ? session.Right : null);
+        if (missing is not null)
+        {
+            ShowMessage(package, $"The session refers to '{System.IO.Path.GetFileName(missing.TrimEnd(System.IO.Path.DirectorySeparatorChar))}', which does not exist.");
+            return;
+        }
+
+        if (session.IsFolder)
+        {
+            await package.OpenFolderComparisonAsync(session.Left, session.Right);
+            return;
+        }
+
+        package.RegisterSession(session);
+        await package.OpenComparisonAsync(session.Left, session.Right);
+    }
     private static bool IsPatchFile(string path) =>
         path.EndsWith(".patch", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".diff", StringComparison.OrdinalIgnoreCase);
 
@@ -222,6 +365,30 @@ internal static class CompareCommands
         }
 
         await package.OpenComparisonAsync(dialog.LeftPath, dialog.RightPath);
+    }
+
+    /// <summary>Opens the Change Map of the repository that holds the open solution or folder, else the active document.</summary>
+    private static async Task ChangeMapAsync(DiffRapidPackage package)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        string? start = null;
+        if (await package.GetServiceAsync(typeof(Microsoft.VisualStudio.Shell.Interop.SVsSolution)) is Microsoft.VisualStudio.Shell.Interop.IVsSolution solution
+            && Microsoft.VisualStudio.ErrorHandler.Succeeded(solution.GetSolutionInfo(out var directory, out _, out _))
+            && !string.IsNullOrEmpty(directory))
+        {
+            start = directory;
+        }
+
+        start ??= EditorSelection.FromActiveEditor()?.DocumentPath;
+        var repository = start is null ? null : await Task.Run(() => DiffRapid.Core.Git.GitRepository.Find(start));
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (repository is null)
+        {
+            ShowMessage(package, "Open a solution or folder that is in a git repository first.");
+            return;
+        }
+
+        await package.OpenChangeMapAsync(repository);
     }
 
     private static async Task CompareFoldersAsync(DiffRapidPackage package)

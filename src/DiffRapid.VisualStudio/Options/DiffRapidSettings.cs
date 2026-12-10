@@ -26,8 +26,9 @@ internal sealed class DiffRapidSettings
     private const string AiPrefix = "diffRapid.ai.";
 
     private DiffRapidSettings(CompareOptions compare, FolderCompareOptions folder, bool keepHistory, LocalHistoryOptions history, AiEndpoint? ai, bool redactSecrets,
-        string aiKeyVariable)
+        string aiKeyVariable, bool wordWrap)
     {
+        WordWrap = wordWrap;
         AiKeyVariable = aiKeyVariable;
         Compare = compare;
         Folder = folder;
@@ -51,6 +52,9 @@ internal sealed class DiffRapidSettings
 
     /// <summary>Whether passwords, keys and tokens are masked before text is sent to the AI service.</summary>
     public bool RedactSecrets { get; }
+
+    /// <summary>Whether new text comparisons wrap long lines.</summary>
+    public bool WordWrap { get; }
 
     /// <summary>Text comparison settings for a new comparison.</summary>
     public CompareOptions Compare { get; }
@@ -105,7 +109,8 @@ internal sealed class DiffRapidSettings
             history,
             ReadAi(reader, keyVariable),
             Value(reader, AiPrefix + "redactSecrets", true),
-            keyVariable);
+            keyVariable,
+            Value(reader, FilePrefix + "wordWrap", false));
     }
 
     /// <summary>The configured AI service; the key comes from the environment variable named in the settings, never from the settings.</summary>

@@ -36,12 +36,14 @@ internal static partial class Program
             new Dictionary<string, string> { ["api-key"] = "Read an API key from an environment variable using --api-key-env <VAR>." }),
 
         // For apply, --ignore-whitespace is a switch rather than the compare option that takes a mode.
+        ["patch-view"] = new([], ["export"]),
         ["apply"] = new(["reverse", "dry-run", "ignore-whitespace"], ["dir", "fuzz"]),
         ["dir"] = CommandSchema.Compare.With(["no-recurse", "json", "include-identical", "include-diffs", "renames"],
-            ["method", "include", "exclude", "only", "filter-file", "report", "report-format", "similarity", "context"]),
+            ["method", "include", "exclude", "only", "filter-file", "report", "report-format", "similarity", "context",
+                "left-rev", "right-rev"]),
         ["dir3"] = CommandSchema.Compare.With(["no-recurse", "json"], ["method", "include", "exclude", "filter-file"]),
-        ["diff"] = CommandSchema.Compare.With(["quiet"],
-            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output"]),
+        ["diff"] = CommandSchema.Compare.With(["quiet", "refactorings"],
+            ["cp", "context", "left-label", "right-label", "unpacker", "prediffer", "rev", "report", "output", "align", "comment"]),
         ["log"] = new([], ["count"]),
         ["history"] = CommandSchema.Compare.With(["quiet"], ["store", "label", "cp", "context", "left-label", "right-label"]),
         ["merge"] = CommandSchema.Merge(),
@@ -51,11 +53,14 @@ internal static partial class Program
             ["delimiter", "quote", "key", "ignore-column", "tolerance", "relative-tolerance", "report", "output"]),
         ["hex"] = new(["resync", "summary"], ["bytes-per-line", "context"]),
         ["image"] = new(["ignore-alpha"], ["tolerance", "diff-out", "max-offset"]),
-        ["resolve"] = new([], ["output"]),
+        ["resolve"] = new(["structural"], ["output"]),
+        ["run"] = new(["dry-run", "trust"], ["set"]),
+        ["snapshot"] = new(["no-recurse", "json", "quick"], ["include", "exclude", "filter-file", "output"]),
         ["api"] = new(["breaking-only"], []),
         ["plugins"] = new([], []),
         ["struct"] = new(["ordered"], ["format", "array-key"]),
         ["semantic"] = CommandSchema.Compare.With([], ["ignore"]),
+        ["map"] = new(["json"], ["dir"]),
         ["mcp"] = new([], ["root"]),
     };
 
@@ -262,6 +267,25 @@ internal static partial class Program
         }
 
         /// <summary>Builds comparison settings from the parsed options.</summary>
+        // --align <left>:<right>, repeatable: line numbers from 1 that belong together.
+        private List<LineAnchor> Anchors()
+        {
+            var anchors = new List<LineAnchor>();
+            foreach (var text in Values("align"))
+            {
+                var parts = text.Split(':');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out var left) || !int.TryParse(parts[1], out var right) || left < 1 || right < 1)
+                {
+                    throw new UsageException($"--align needs <left line>:<right line> with line numbers from 1, not '{text}'.");
+                }
+
+                anchors.Add(new LineAnchor(left - 1, right - 1));
+            }
+
+            anchors.Sort((a, b) => a.LeftLine.CompareTo(b.LeftLine));
+            return anchors;
+        }
+
         public CompareOptions ToCompareOptions()
         {
             var algorithm = Value("algorithm")?.ToLowerInvariant() switch
@@ -293,6 +317,7 @@ internal static partial class Program
                 IgnoreLineEndings = Has("ignore-eol"),
                 IgnoreNumbers = Has("ignore-numbers"),
                 IgnoreMissingTrailingLineEnding = Has("ignore-missing-trailing-eol"),
+                Anchors = Anchors(),
             };
         }
     }

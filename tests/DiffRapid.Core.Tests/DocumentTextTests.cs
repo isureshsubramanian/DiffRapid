@@ -143,7 +143,7 @@ public sealed class DocumentTextTests
     [Fact]
     public void UnpackersAreChosenByExtension()
     {
-        Assert.Equal(["Word document", "Excel workbook", "PowerPoint presentation"], DocumentUnpackers.All.Select(unpacker => unpacker.Name));
+        Assert.Equal(["Word document", "Excel workbook", "PowerPoint presentation", "PDF document"], DocumentUnpackers.All.Select(unpacker => unpacker.Name));
         Assert.Equal("Excel workbook", DocumentUnpackers.Find(@"C:\data\Report.XLSM")?.Name);
         Assert.Null(DocumentUnpackers.Find("notes.txt"));
         Assert.Null(DocumentUnpackers.Find("README"));

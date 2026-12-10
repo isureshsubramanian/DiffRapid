@@ -22,6 +22,9 @@ public enum SimpleResolutionKind
 
     /// <summary>The sides changed different lines of the conflict; both changes are combined.</summary>
     DifferentLines,
+
+    /// <summary>A language-aware resolver merged the members (or directives) of the conflict.</summary>
+    Structural,
 }
 
 /// <summary>
@@ -58,7 +61,22 @@ public static class ConflictResolver
             throw new ArgumentNullException(nameof(session));
         }
 
-        return ResolveSimple(session, baseKnown: true, cancellationToken);
+        return ResolveSimple(session, baseKnown: true, structural: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Like <see cref="ResolveSimple(MergeSession, CancellationToken)"/>, and conflicts the simple rules cannot settle
+    /// are offered to <paramref name="structural"/>.
+    /// </summary>
+    public static IReadOnlyList<SimpleResolution> ResolveSimple(
+        MergeSession session, IStructuralConflictResolver? structural, CancellationToken cancellationToken = default)
+    {
+        if (session is null)
+        {
+            throw new ArgumentNullException(nameof(session));
+        }
+
+        return ResolveSimple(session, baseKnown: true, structural, cancellationToken);
     }
 
     /// <summary>
@@ -66,7 +84,15 @@ public static class ConflictResolver
     /// their merged lines; the other blocks are kept exactly as written. Without base sections (diff3 style)
     /// only identical changes can be resolved.
     /// </summary>
-    public static ConflictTextResolution ResolveConflictText(string text, CancellationToken cancellationToken = default)
+    public static ConflictTextResolution ResolveConflictText(string text, CancellationToken cancellationToken = default) =>
+        ResolveConflictText(text, structural: null, cancellationToken);
+
+    /// <summary>
+    /// Like <see cref="ResolveConflictText(string, CancellationToken)"/>, and blocks with a base section that the simple
+    /// rules cannot settle are offered to <paramref name="structural"/>.
+    /// </summary>
+    public static ConflictTextResolution ResolveConflictText(
+        string text, IStructuralConflictResolver? structural, CancellationToken cancellationToken = default)
     {
         // Parse first so malformed markers are reported the same way as everywhere else.
         var document = TextDocument.Parse(text);
@@ -85,7 +111,7 @@ public static class ConflictResolver
             }
 
             var block = ReadBlock(document, i);
-            var resolution = ResolveBlock(block, conflict, output, cancellationToken);
+            var resolution = ResolveBlock(block, conflict, output, structural, cancellationToken);
             if (resolution is null)
             {
                 for (var line = i; line <= block.EndLine; line++)
@@ -105,7 +131,8 @@ public static class ConflictResolver
         return new ConflictTextResolution(output.ToString(), parts.ConflictCount, resolutions);
     }
 
-    internal static IReadOnlyList<SimpleResolution> ResolveSimple(MergeSession session, bool baseKnown, CancellationToken cancellationToken)
+    internal static IReadOnlyList<SimpleResolution> ResolveSimple(
+        MergeSession session, bool baseKnown, IStructuralConflictResolver? structural, CancellationToken cancellationToken)
     {
         var resolutions = new List<SimpleResolution>();
         var chunks = session.Result.Chunks;
@@ -117,7 +144,7 @@ public static class ConflictResolver
                 continue;
             }
 
-            var resolution = TryResolve(session, i, baseKnown, cancellationToken);
+            var resolution = TryResolve(session, i, baseKnown, structural, cancellationToken);
             if (resolution is not null)
             {
                 resolutions.Add(resolution);
@@ -127,7 +154,8 @@ public static class ConflictResolver
         return resolutions;
     }
 
-    private static SimpleResolution? TryResolve(MergeSession session, int index, bool baseKnown, CancellationToken cancellationToken)
+    private static SimpleResolution? TryResolve(
+        MergeSession session, int index, bool baseKnown, IStructuralConflictResolver? structural, CancellationToken cancellationToken)
     {
         var result = session.Result;
         var chunk = result.Chunks[index];
@@ -158,13 +186,37 @@ public static class ConflictResolver
         }
 
         var merged = MergeDifferentLines(original, left, right, cancellationToken);
-        if (merged is null)
+        if (merged is not null)
+        {
+            session.SetCustomLines(index, merged);
+            return new SimpleResolution(index, SimpleResolutionKind.DifferentLines, MergeResolution.Custom);
+        }
+
+        if (structural is null)
         {
             return null;
         }
 
-        session.SetCustomLines(index, merged);
-        return new SimpleResolution(index, SimpleResolutionKind.DifferentLines, MergeResolution.Custom);
+        cancellationToken.ThrowIfCancellationRequested();
+        var structuralText = structural.TryResolve(Join(original), Join(left), Join(right));
+        if (structuralText is null)
+        {
+            return null;
+        }
+
+        session.SetCustomLines(index, new List<TextLine>(TextDocument.Parse(structuralText).Lines));
+        return new SimpleResolution(index, SimpleResolutionKind.Structural, MergeResolution.Custom);
+    }
+
+    private static string Join(List<TextLine> lines)
+    {
+        var sb = new StringBuilder();
+        foreach (var line in lines)
+        {
+            AppendLine(sb, line);
+        }
+
+        return sb.ToString();
     }
 
     private static SimpleResolution Apply(MergeSession session, int index, SimpleResolutionKind kind, MergeResolution resolution)
@@ -347,14 +399,15 @@ public static class ConflictResolver
         return lines;
     }
 
-    private static SimpleResolution? ResolveBlock(ConflictBlock block, int conflict, StringBuilder output, CancellationToken cancellationToken)
+    private static SimpleResolution? ResolveBlock(
+        ConflictBlock block, int conflict, StringBuilder output, IStructuralConflictResolver? structural, CancellationToken cancellationToken)
     {
         var original = block.Base ?? new List<TextLine>();
         var chunk = new MergeChunk(MergeChunkKind.Conflict, 0, original.Count, 0, block.Left.Count, 0, block.Right.Count);
         var result = new MergeResult(
             new TextDocument(original), new TextDocument(block.Left), new TextDocument(block.Right), new[] { chunk });
         var session = new MergeSession(result);
-        var resolutions = ResolveSimple(session, block.Base is not null, cancellationToken);
+        var resolutions = ResolveSimple(session, block.Base is not null, structural, cancellationToken);
         if (resolutions.Count == 0)
         {
             return null;

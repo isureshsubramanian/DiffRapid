@@ -59,6 +59,12 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     };
 
     private readonly DiffRapidPackage _package;
+
+    // Unpacked archives or revisions this view reads from; they are read-only and deleted when the view closes.
+    private readonly IReadOnlyList<IDisposable> _staged;
+    // What the headers show for a side that is an archive or a revision (its unpacked folder is a temporary path).
+    private readonly string? _leftLabel;
+    private readonly string? _rightLabel;
     private readonly string _leftRoot;
     private readonly string _rightRoot;
     private readonly ConcurrentQueue<FolderCompareItem> _pending = new();
@@ -80,6 +86,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private readonly Button _deleteRight;
     private readonly Button _exportReport;
     private readonly Button _createPatch;
+    private readonly Button _saveSnapshot;
+    private readonly Button _checkSnapshot;
+    private readonly Button _saveSession;
     private readonly Button _sync;
     private readonly TextBox _search = new() { Width = 220, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Show only paths containing this text" };
     private readonly TextBlock _verdict = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 0) };
@@ -98,9 +107,12 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     private ViewState? _restoreAfterScan;
     private bool _disposed;
 
-    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options)
+    public FolderDiffControl(DiffRapidPackage package, string leftRoot, string rightRoot, FolderCompareOptions options, IReadOnlyList<IDisposable>? staged = null, string? leftLabel = null, string? rightLabel = null)
     {
         _package = package;
+        _leftLabel = leftLabel;
+        _rightLabel = rightLabel;
+        _staged = staged ?? Array.Empty<IDisposable>();
         _leftRoot = Path.GetFullPath(leftRoot);
         _rightRoot = Path.GetFullPath(rightRoot);
         _baseOptions = options;
@@ -132,6 +144,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _createPatch.IsEnabled = false;
         _sync = DiffTheme.CommandButton(IconLabel(KnownMonikers.Sync, "Sync"), "Synchronize the folders: mirror one side onto the other or copy newer files, with a preview first", Synchronize);
         _sync.IsEnabled = false;
+        _saveSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save snapshot"), "Save a manifest (path, size, time, hash) of the right folder, to compare it with later", SaveSnapshot);
+        _checkSnapshot = DiffTheme.CommandButton(IconLabel(KnownMonikers.OpenFolder, "Check snapshot"), "Compare the right folder with a saved snapshot and report what changed", CheckSnapshot);
+        _saveSession = DiffTheme.CommandButton(IconLabel(KnownMonikers.Save, "Save session"), "Save this folder comparison to reopen later (Tools > DiffRapid: Open Comparison Session)", SaveSession);
 
         var toolbar = BuildToolbar();
         SetDock(toolbar, Dock.Top);
@@ -159,6 +174,48 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     {
     }
 
+    // Comparisons opened from this one read files out of the staged folders (an archive or revision unpacked to a temporary
+    // folder), so the folders are deleted only when this control is closed and none of those comparisons is still open.
+    private readonly object _holdsLock = new();
+    private int _holds;
+    private bool _stagedFreed;
+
+    private void RetainStaged()
+    {
+        lock (_holdsLock)
+        {
+            _holds++;
+        }
+    }
+
+    private void ReleaseStaged()
+    {
+        lock (_holdsLock)
+        {
+            _holds--;
+        }
+
+        FreeStagedIfUnused();
+    }
+
+    private void FreeStagedIfUnused()
+    {
+        lock (_holdsLock)
+        {
+            if (!_disposed || _holds > 0 || _stagedFreed)
+            {
+                return;
+            }
+
+            _stagedFreed = true;
+        }
+
+        foreach (var staged in _staged)
+        {
+            staged.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -169,6 +226,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _disposed = true;
         _flushTimer.Stop();
         _scanCancellation?.Cancel();
+        FreeStagedIfUnused();
     }
 
     private FrameworkElement BuildToolbar()
@@ -178,6 +236,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         var summary = new StackPanel { Orientation = Orientation.Horizontal };
         summary.Children.Add(DiffTheme.CommandButton(Icon(KnownMonikers.Refresh), "Compare again (F5)", StartScan));
         summary.Children.Add(DiffTheme.Separator());
+        summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.GoToPrevious, "Previous"), "Select the previous changed file (Shift+F8, or Shift+fn+F8 on a Mac keyboard)", () => SelectChangedFile(-1)));
+        summary.Children.Add(DiffTheme.CommandButton(IconLabel(KnownMonikers.GoToNext, "Next"), "Select the next changed file (F8, or fn+F8 on a Mac keyboard)", () => SelectChangedFile(+1)));
+        summary.Children.Add(DiffTheme.Separator());
         summary.Children.Add(_copyToLeft);
         summary.Children.Add(_copyToRight);
         summary.Children.Add(_deleteLeft);
@@ -185,6 +246,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         summary.Children.Add(_exportReport);
         summary.Children.Add(_createPatch);
         summary.Children.Add(_sync);
+        summary.Children.Add(_saveSnapshot);
+        summary.Children.Add(_checkSnapshot);
+        summary.Children.Add(_saveSession);
         summary.Children.Add(DiffTheme.Separator());
         summary.Children.Add(_verdict);
         bar.Children.Add(summary);
@@ -305,8 +369,8 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = RootLabel("LEFT", _leftRoot, DiffTheme.RemovedBrush);
-        var right = RootLabel("RIGHT", _rightRoot, DiffTheme.AddedBrush);
+        var left = RootLabel("LEFT", _leftLabel ?? _leftRoot, DiffTheme.RemovedBrush);
+        var right = RootLabel("RIGHT", _rightLabel ?? _rightRoot, DiffTheme.AddedBrush);
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
         grid.Children.Add(right);
@@ -659,7 +723,7 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         {
             _verdict.Text = changes == 1 ? "1 difference" : $"{changes:N0} differences";
             _verdict.ClearValue(TextBlock.ForegroundProperty);
-            _position.Text = "Double-click a file to compare it  ·  select items to copy or delete them  ·  F5 compares again";
+            _position.Text = "Double-click a file to compare it  ·  select items to copy or delete them  ·  F8 / Shift+F8 next / previous changed file  ·  F5 compares again";
         }
 
         if (_afterScanMessage is not null)
@@ -861,6 +925,14 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 CopySelection(toRight: false);
                 e.Handled = true;
                 break;
+            case Key.F8 when Keyboard.Modifiers == ModifierKeys.None:
+                SelectChangedFile(+1);
+                e.Handled = true;
+                break;
+            case Key.F8 when Keyboard.Modifiers == ModifierKeys.Shift:
+                SelectChangedFile(-1);
+                e.Handled = true;
+                break;
             case Key.Delete when Keyboard.Modifiers == ModifierKeys.None:
                 DeleteSelection();
                 e.Handled = true;
@@ -884,6 +956,75 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 e.Handled = true;
                 break;
         }
+    }
+
+    // Steps from an open file comparison to the next or previous listed file that exists on both sides and differs.
+    private sealed class FileStepper : IChangedFileStepper
+    {
+        private readonly FolderDiffControl _owner;
+
+        public FileStepper(FolderDiffControl owner, string currentPath)
+        {
+            _owner = owner;
+            CurrentPath = currentPath;
+        }
+
+        public string CurrentPath { get; }
+
+        private int _released;
+
+        public void Released()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _released, 1) == 0 && _owner._staged.Count > 0)
+            {
+                _owner.ReleaseStaged();
+            }
+        }
+
+        private static bool IsComparable(FolderCompareItem item) =>
+            item.Kind == FolderItemKind.File && item.Status == FolderCompareStatus.Different;
+
+        private int Find(int direction)
+        {
+            var items = _owner._rows.Select(r => r.Item).ToList();
+            var current = items.FindIndex(i => string.Equals(i.RelativePath, CurrentPath, StringComparison.OrdinalIgnoreCase));
+            var next = FolderChangeNavigator.Find(items, current, direction, wrap: true, IsComparable);
+            return next == current ? -1 : next;
+        }
+
+        public bool CanStep(int direction) => Find(direction) >= 0;
+
+        public async Task StepAsync(int direction)
+        {
+            await _owner._package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            var index = Find(direction);
+            if (index < 0)
+            {
+                return;
+            }
+
+            var row = _owner._rows[index];
+            _owner._list.SelectedItem = row;
+            _owner._list.ScrollIntoView(row);
+            _owner.Activate();
+        }
+    }
+
+    // F8 and Shift+F8 step through the listed files that differ, wrapping at the ends. Files inside a collapsed
+    // folder are not listed, so they are skipped until the folder is expanded.
+    private void SelectChangedFile(int direction)
+    {
+        var items = _rows.Select(r => r.Item).ToList();
+        var next = FolderChangeNavigator.Find(items, _list.SelectedIndex, direction);
+        if (next < 0)
+        {
+            return;
+        }
+
+        var row = _rows[next];
+        _list.SelectedItem = row;
+        _list.ScrollIntoView(row);
+        (_list.ItemContainerGenerator.ContainerFromItem(row) as ListViewItem)?.Focus();
     }
 
     // Folders toggle; files open in a comparison (or on their own when only one side has them).
@@ -929,7 +1070,21 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
             {
                 if (paired || (row.Item.Left.Exists && row.Item.Right.Exists))
                 {
-                    await _package.OpenComparisonAsync(left, right);
+                    if (_staged.Count > 0)
+                    {
+                        RetainStaged();
+                    }
+
+                    _package.RegisterStepper(left, right, new FileStepper(this, row.Item.RelativePath));
+                    try
+                    {
+                        await _package.OpenComparisonAsync(left, right);
+                    }
+                    finally
+                    {
+                        _package.DiscardStepper(left, right);
+                    }
+
                 }
                 else
                 {
@@ -1171,6 +1326,9 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
         _exportReport.IsEnabled = !_scanning && !_busy && _result is not null;
         _createPatch.IsEnabled = _exportReport.IsEnabled;
         _sync.IsEnabled = _exportReport.IsEnabled;
+        _saveSnapshot.IsEnabled = _exportReport.IsEnabled;
+        _checkSnapshot.IsEnabled = _exportReport.IsEnabled;
+        _saveSession.IsEnabled = _exportReport.IsEnabled;
     }
 
     // Saves the last completed comparison as a report; the save dialog's file type picks the format and rows.
@@ -1233,6 +1391,97 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
                 return $"Saved the report to {path}";
             },
             html ? () => OpenReport(path) : null);
+    }
+
+    private void SaveSession()
+    {
+        if (_staged.Count > 0)
+        {
+            _position.Text = "A comparison of an archive or revision cannot be saved as a session";
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save comparison session",
+            FileName = UiText.SafeFileName(FolderName(_leftRoot) + " vs " + FolderName(_rightRoot)),
+            Filter = "DiffRapid session (*.diffrapid)|*.diffrapid",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            new ComparisonSession(true, _leftRoot, _rightRoot).Save(dialog.FileName);
+            _position.Text = $"Saved the session to {dialog.FileName}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _position.Text = "Could not save the session: " + ex.Message;
+        }
+    }
+
+    private void SaveSnapshot()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save a snapshot of the right folder",
+            FileName = UiText.SafeFileName(FolderName(_rightRoot) + " snapshot"),
+            Filter = "DiffRapid snapshot (*.json)|*.json",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var path = dialog.FileName;
+        var root = _rightRoot;
+        var options = _baseOptions;
+        RunExport(
+            "Saving the snapshot…",
+            "Could not save the snapshot: ",
+            () =>
+            {
+                var snapshot = FolderSnapshot.Create(root, options, _package.DisposalToken);
+                snapshot.Save(path);
+                return $"Saved a snapshot of {snapshot.Entries.Count:N0} files to {path}";
+            });
+    }
+
+    private void CheckSnapshot()
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a snapshot", Filter = "DiffRapid snapshot (*.json)|*.json", CheckFileExists = true };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var path = dialog.FileName;
+        var root = _rightRoot;
+        var options = _baseOptions;
+        RunExport(
+            "Comparing with the snapshot…",
+            "Could not compare with the snapshot: ",
+            () =>
+            {
+                var comparison = FolderSnapshot.Load(path).Compare(root, options, cancellationToken: _package.DisposalToken);
+                if (comparison.AreEqual)
+                {
+                    return $"The folder matches the snapshot ({comparison.IdenticalCount:N0} files)";
+                }
+
+                var changed = comparison.Changes.Count(c => c.Status == FolderCompareStatus.Different);
+                var removed = comparison.Changes.Count(c => c.Status == FolderCompareStatus.LeftOnly);
+                var added = comparison.Changes.Count(c => c.Status == FolderCompareStatus.RightOnly);
+                var first = string.Join(", ", comparison.Changes.Take(3).Select(c => c.Path));
+                return $"Since the snapshot: {changed:N0} changed, {added:N0} added, {removed:N0} removed (for example {first})";
+            });
     }
 
     private void OpenReport(string path)
@@ -1506,6 +1755,12 @@ internal sealed class FolderDiffControl : DockPanel, IComparisonView
     // Runs a copy or delete off the UI thread, logs per-item failures, then compares again and reports.
     private void RunFileOperation(string busyText, Func<CancellationToken, IReadOnlyList<string>> work, string verb, Func<int, string> outcome)
     {
+        if (_staged.Count > 0)
+        {
+            _position.Text = "An archive is read-only, so copy and delete are not available";
+            return;
+        }
+
         _busy = true;
         UpdateActionButtons();
         _position.Text = busyText;

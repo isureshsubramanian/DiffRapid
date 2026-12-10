@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1146%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1296%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -41,12 +41,37 @@ agents can call.
 - **Editor-native text compare.** Side-by-side panes built on the Visual Studio editor, compared live as you type.
 - **Three-way merge** with automatic resolution of safe conflicts, and conflict markers compatible with Git.
 - **Folders at scale.** 200,000 files compared by size and date in about a second.
-- **Beyond text.** Hex, image, CSV/TSV/Excel tables, Word/Excel/PowerPoint text, JSON/XML/YAML structure,
+- **Beyond text.** Hex, image, CSV/TSV/Excel tables, Word/Excel/PowerPoint/PDF text, JSON/XML/YAML structure,
   C# members and the public API of assemblies and NuGet packages.
+- **Change Map.** See what a branch or your uncommitted work changed, as a diagram of projects, packages and
+  breaking API changes.
 - **Local history.** Every save is kept, so you can compare with any earlier version, even outside source control.
 - **AI that asks first.** Opt-in explanations and conflict proposals from a service you choose (OpenAI, Azure OpenAI,
   Ollama, LM Studio); secrets are masked and nothing changes until you accept it.
 - **Agent-ready.** A read-only MCP server gives Claude Code, Copilot and other agents structured diffs.
+
+## What's new in 1.1.0
+
+- **Change Map.** *Tools > DiffRapid: Change Map...* shows which projects, packages and public APIs changed between two
+  Git revisions, or since your last commit (`diffrapid map` on the command line).
+- **PDF compare.** PDFs open as text, page by page (`=== Page 2 ===`), in Visual Studio, the command line and MCP.
+- **Archives and Git revisions as folder sides.** Compare a `.zip`, `.nupkg`, `.vsix`, `.jar` or `.war` with a folder, or a
+  folder as it was at a revision (`C:\repo\src@HEAD~3`). They open read-only; the dialog has an **Archive…** picker.
+- **Step through changed files.** **Previous** / **Next** buttons (or `F8` / `Shift+F8`) in the folder view, and
+  matching buttons in an open file comparison that came from a folder.
+- **Folder snapshots.** Save a folder's files, sizes, times and hashes, and later check what changed
+  (**Save snapshot** / **Check snapshot**, `diffrapid snapshot`).
+- **Word wrap** in file comparison and in the three-way merge, with both sides kept row-aligned.
+- **Align lines.** Tell the comparison that line 40 on the left belongs with line 52 on the right, so it compares the
+  stretches around them separately (`--align 40:52`).
+- **Review comments and sessions.** Add notes to lines, see them in a **Comments** list and in HTML, Markdown and JSON
+  reports (`--comment`), and **Save session** to reopen a comparison with its comments and alignment
+  (*Tools > DiffRapid: Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
+- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid: View Patch...*, the
+  Solution Explorer right-click on a `.patch` or `.diff`, or `diffrapid patch-view`.
+- **Smarter merge and noise filtering.** Auto-resolve now combines C# members added or edited by both sides
+  (`diffrapid resolve --structural`), repeated renames are grouped as refactorings, and reformat-only changes are
+  greyed out in more file types.
 
 ## Features
 
@@ -60,15 +85,35 @@ agents can call.
 | **Detail** | Word- and character-level changes inside lines, moved-block detection |
 | **Unimportant differences** | *Comments & formatting* greys out changes that do not affect the code (Roslyn for C#, comment syntax for other languages) |
 | **Live** | Compares unsaved editor contents and re-compares 300 ms after each edit |
+| **Wrap and align** | **Wrap** long lines with both sides kept row-aligned; **Align lines** pairs two lines that belong together |
+| **Comments and sessions** | **Comment** adds a note to a line (listed under **Comments**, included in reports); **Save session** keeps the comparison, comments and alignment for later |
 | **Actions** | Copy to left/right, save either side, create a patch, export an HTML or Markdown report |
 | **Plugins** | Unpackers (zip archives, external programs) and prediffers (`PrettifyJson sort`, `PrettifyXml`, `JsonQuery`, `SortLines`, `IgnoreColumns`, ...) chained into a read-only comparison |
 | **Entry points** | Compare Selected, Compare with Selected, Compare with Clipboard, Compare with Saved File, Compare with Earlier Version (Git and TFVC), Compare with Local History |
+
+### Change Map
+
+**Tools > DiffRapid: Change Map...** answers "what did this change do to the solution?" before you read it line by line.
+It compares `HEAD` with your working tree; type any branch, tag or commit in **From** and **To** to compare those instead.
+
+| | |
+|---|---|
+| **Summary** | Projects changed, files changed, breaking changes and packages |
+| **Diagram** | Projects and changed packages with the references between them; added, changed and breaking are marked by colour and symbol. Drag cards to rearrange them (or `Ctrl`+arrow keys), zoom with `Ctrl`+mouse wheel |
+| **List** | The same projects as a table, with breaking ones first |
+| **API changes** | Pick a project to see its added, removed and changed public declarations; pick one to open the file comparison at that line |
+| **Only near changes** | Hides projects that have no direct reference to or from a changed one |
+
+The map is read from project files and C# source without building, so it opens quickly and works on code that does not
+compile. The trade-off: inherited members and values computed by MSBuild are not seen, and the API changes cover C# only.
 
 ### Merge
 
 - Three-way merge with Left, Base and Right panes and an editable Result.
 - Take Left, Base, Right, Left + right or Right + left per conflict, or for all conflicts at once.
-- **Auto-resolve** settles conflicts that are identical, whitespace-only or touch different lines.
+- **Auto-resolve** settles conflicts that are identical, whitespace-only or touch different lines, and in C# files also
+  combines members and usings that each side added or edited.
+- **Wrap** long lines across all three panes.
 - **Propose** asks the configured AI service for a resolution; it is applied only through *Use proposal*.
 - Git-style and diff3-style conflict markers.
 
@@ -77,6 +122,11 @@ agents can call.
 - Tree or flat view, with summary cards for changed, one-sided, renamed or moved, and identical files.
 - Compare by full contents, quick contents, binary, xxHash64, date, date and size, size or existence.
 - Rename and move detection, include and exclude masks, `.flt` filter files, time tolerance.
+- **Previous** / **Next** buttons (or `F8` / `Shift+F8`) select the next changed file; `Enter` opens it.
+- Either side can be an archive (`.zip`, `.nupkg`, `.vsix`, `.jar`, `.war`) or a Git revision of a folder
+  (`folder@revision`, such as `src@HEAD~3`); these sides are read-only.
+- **Save snapshot** records the right folder's files, sizes, times and hashes; **Check snapshot** reports what changed since.
+- **Save session** reopens the same folder comparison later.
 - Three-way folder compare, with conflicts opening a merge.
 - **Synchronize** with mirror and update profiles, a preview of every operation, and deletes to the Recycle Bin.
 - HTML and CSV reports, optionally with an embedded diff of every changed file.
@@ -88,7 +138,7 @@ agents can call.
 | **Hex** | Binary files byte by byte, with alignment of inserted and deleted bytes, 8/16/32 bytes per line |
 | **Image** | Side by side, highlight, XOR, blend, swipe and subtract, with tolerance and offset |
 | **Table** | CSV, TSV and Excel sheets matched by key columns (suggested automatically), numeric tolerance, ignored columns |
-| **Office** | `.docx`, `.xlsx` and `.pptx` compared as text, in read-only panes |
+| **Office and PDF** | `.docx`, `.xlsx`, `.pptx` and `.pdf` compared as text, in read-only panes (PDFs page by page; scanned pages need an embedded text layer) |
 | **Structure** | JSON, XML, YAML, MSBuild and `.resx` compared by keys; list items matched by `id`, `name` or `key` |
 | **C# semantics** | Member-by-member comparison through Roslyn, ignoring usings, formatting, comments or regions |
 | **.NET API** | Public API of `.dll`, `.exe`, `.winmd` and `.nupkg` files, with breaking changes marked |
@@ -96,6 +146,8 @@ agents can call.
 ### Patches and history
 
 - **Apply Patch** previews every file, applies only the files you select, supports reverse and fuzz, and writes atomically.
+- **View Patch** shows a patch's before and after without applying it (one file as a text comparison, several as a folder
+  comparison): *Tools > DiffRapid: View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
 - **Local history** keeps a copy of each saved file (configurable retention). Use *Compare with Local History*
   from the editor or Solution Explorer, or `diffrapid history` on the command line.
 
@@ -107,6 +159,9 @@ agents can call.
 | `Ctrl+F8` / `Ctrl+Shift+F8` | Copy to right / copy to left (merge: take right / take left) |
 | `Alt+Down` / `Alt+Up` | Next / previous difference |
 | `Alt+Right` / `Alt+Left` | Copy to right / copy to left |
+
+On a Mac keyboard (for example Windows in Parallels) the function keys may need `fn`, and `Alt` combinations may be
+taken by the host; the toolbar buttons do the same as every shortcut.
 
 Colours are customizable in **Tools > Options > Environment > Fonts and Colors** (items starting with "DiffRapid").
 Behaviour is configured in **Tools > Options > DiffRapid** (File Comparison, Folder Comparison, Local History, AI).
@@ -169,6 +224,7 @@ diffrapid table old.csv new.csv --key Id --tolerance 0.01
 diffrapid struct appsettings.old.json appsettings.json
 diffrapid semantic Old.cs New.cs --ignore usings,format
 diffrapid api MyLib.1.0.0.nupkg MyLib.2.0.0.nupkg --breaking-only
+diffrapid map main HEAD                                        # changed projects, packages and public APIs
 diffrapid history list Program.cs
 ```
 
@@ -179,7 +235,11 @@ diffrapid history list Program.cs
 | `dir`, `dir3`, `sync` | Two- and three-way folder compare, synchronization |
 | `hex`, `image`, `table`, `struct`, `semantic`, `api` | Specialized comparisons |
 | `log`, `diff --rev` | Compare with Git or TFVC revisions |
+| `map` | What changed between two Git revisions, or a revision and the working tree, by project: references, packages and public C# API (`--dir <repo>`, `--json`) |
 | `history` | List, show, diff, snapshot and prune the local history |
+| `snapshot` | Save a folder as a manifest (size, time, hash) and later compare the folder with it |
+| `patch-view` | Show what a patch would change without applying it; `--export <folder>` writes the before and after trees |
+| `run` | Run the commands of a JSON recipe, with variables and expected exit codes |
 | `explain` | Ask an AI service to explain a diff or propose conflict resolutions |
 | `plugins`, `info`, `git-config`, `mcp` | Utilities and setup |
 
@@ -239,7 +299,7 @@ See [src/DiffRapid.Mcp/README.md](src/DiffRapid.Mcp/README.md) for Claude Code, 
 
 | | |
 |---|---|
-| **Test suite** | 946 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, reports, history, AI and MCP |
+| **Test suite** | 1,309 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
 | **Continuous integration** | GitHub Actions builds and tests the engine and command line on Windows and Ubuntu, and builds the extension on Windows |
 | **Safety** | Atomic writes for patches and sync, unsafe paths and links rejected, deletes to the Recycle Bin, AI requests tested without a network |
 | **Analyzers** | Nullable reference types and Visual Studio threading analyzers across the solution |
@@ -271,8 +331,8 @@ dotnet run --project perf/DiffRapid.Perf -c Release --no-build -- --runs 3
 
 ```
 DiffRapid.Core          .NET Standard 2.0  compare, merge, folders, sync, patches, tables, images, hex, structure, history
-DiffRapid.Documents     .NET Standard 2.0  Word, Excel and PowerPoint text extraction (Open XML SDK)
-DiffRapid.Semantic      .NET Standard 2.0  C# member-level comparison (Roslyn)
+DiffRapid.Documents     .NET Standard 2.0  Word, Excel, PowerPoint and PDF text extraction
+DiffRapid.Semantic      .NET Standard 2.0  C# member-level comparison and the change map (Roslyn)
 DiffRapid.Ai            .NET Standard 2.0  OpenAI-compatible and Azure OpenAI client, prompt builder, secret masking
 DiffRapid.Cli           .NET 10            diffrapid command line
 DiffRapid.Mcp           .NET 10            diffrapid-mcp server (ModelContextProtocol SDK)

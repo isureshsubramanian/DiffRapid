@@ -21,6 +21,9 @@ public sealed record FileReportOptions
 
     /// <summary>Unchanged lines kept around each difference; longer unchanged runs are collapsed.</summary>
     public int ContextLines { get; init; } = 3;
+
+    /// <summary>Review notes added after the differences in HTML, Markdown and JSON reports.</summary>
+    public System.Collections.Generic.IReadOnlyList<ReviewComment> Comments { get; init; } = System.Array.Empty<ReviewComment>();
 }
 
 /// <summary>Writes reports of a text comparison: a side-by-side HTML page and a Markdown summary.</summary>
@@ -63,6 +66,18 @@ public static class FileReportWriter
         writer.Write(SideBySideHtml.Encode(Summary(result)));
         writer.Write("</p>");
         SideBySideHtml.WriteTable(writer, result, options.LeftLabel, options.RightLabel, options.ContextLines, cancellationToken);
+        if (options.Comments.Count > 0)
+        {
+            writer.Write("<h2>Review comments</h2><ul>");
+            foreach (var comment in options.Comments)
+            {
+                writer.Write("<li><strong>" + (comment.Side == ReviewSide.Left ? "Left" : "Right") + " line "
+                    + comment.Line.ToString(CultureInfo.InvariantCulture) + ":</strong> " + SideBySideHtml.Encode(comment.Text) + "</li>");
+            }
+
+            writer.Write("</ul>");
+        }
+
         writer.Write("</body></html>");
     }
 
@@ -79,15 +94,26 @@ public static class FileReportWriter
         if (result.AreEqual)
         {
             writer.Write("The files are identical.\n");
-            return;
+        }
+        else
+        {
+            writer.Write(Summary(result) + "\n\n");
+            var diff = UnifiedDiffWriter.Write(result, options.LeftLabel, options.RightLabel, options.ContextLines);
+            var fence = new string('`', Math.Max(3, LongestBacktickRun(diff) + 1));
+            writer.Write(fence + "diff\n");
+            writer.Write(diff);
+            writer.Write(fence + "\n");
         }
 
-        writer.Write(Summary(result) + "\n\n");
-        var diff = UnifiedDiffWriter.Write(result, options.LeftLabel, options.RightLabel, options.ContextLines);
-        var fence = new string('`', Math.Max(3, LongestBacktickRun(diff) + 1));
-        writer.Write(fence + "diff\n");
-        writer.Write(diff);
-        writer.Write(fence + "\n");
+        if (options.Comments.Count > 0)
+        {
+            writer.Write("\n### Review comments\n\n");
+            foreach (var comment in options.Comments)
+            {
+                writer.Write("- **" + (comment.Side == ReviewSide.Left ? "Left" : "Right") + " line "
+                    + comment.Line.ToString(CultureInfo.InvariantCulture) + ":** " + EscapeMarkdown(comment.Text) + "\n");
+            }
+        }
     }
 
     /// <summary>For example "2 differences: 1 changed, 3 added, 0 removed lines."</summary>

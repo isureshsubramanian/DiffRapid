@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using DiffRapid.Core.Folders;
 using DiffRapid.Core.Plugins;
 using DiffRapid.VisualStudio.Commands;
 using DiffRapid.VisualStudio.Options;
@@ -20,7 +21,7 @@ namespace DiffRapid.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
 [Guid(PackageIds.PackageGuidString)]
-[ProvideMenuResource("Menus.ctmenu", 3)]
+[ProvideMenuResource("Menus.ctmenu", 5)]
 [ProvideSettingsManifest(PackageRelativeManifestFile = @"UnifiedSettings\registration.json")]
 [ProvideKeyBindingTable(PackageIds.DiffWindowGuidString, PackageIds.KeyBindingScopeNameResource, AllowNavKeyBinding = true)]
 [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
@@ -58,6 +59,64 @@ public sealed class DiffRapidPackage : AsyncPackage
     /// two Excel workbooks in the table view, and other binary files (except .NET assemblies, compared by their API) in the hex view;
     /// everything else opens as text (see <see cref="OpenTextComparisonAsync"/>).
     /// </summary>
+    private readonly System.Collections.Generic.Dictionary<(string, string), UI.IChangedFileStepper> _steppers = new();
+
+    /// <summary>Remembers that the comparison about to open for these two files came from a folder comparison.</summary>
+    internal void RegisterStepper(string leftPath, string rightPath, UI.IChangedFileStepper stepper)
+    {
+        UI.IChangedFileStepper? replaced;
+        lock (_steppers)
+        {
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            _steppers.TryGetValue(key, out replaced);
+            _steppers[key] = stepper;
+        }
+
+        replaced?.Released();
+    }
+
+    /// <summary>Drops a stepper no comparison took (the files opened in a viewer that does not step), so it releases what it holds.</summary>
+    internal void DiscardStepper(string leftPath, string rightPath) => TakeStepper(leftPath, rightPath)?.Released();
+
+    // A session being reopened: its comments and aligned lines are handed to the text comparison that opens for its files.
+    private readonly System.Collections.Generic.Dictionary<(string, string), DiffRapid.Core.Output.ComparisonSession> _sessions = new();
+
+    internal void RegisterSession(DiffRapid.Core.Output.ComparisonSession session)
+    {
+        lock (_sessions)
+        {
+            _sessions[(Path.GetFullPath(session.Left).ToLowerInvariant(), Path.GetFullPath(session.Right).ToLowerInvariant())] = session;
+        }
+    }
+
+    private DiffRapid.Core.Output.ComparisonSession? TakeSession(string leftPath, string rightPath)
+    {
+        lock (_sessions)
+        {
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            if (_sessions.TryGetValue(key, out var session))
+            {
+                _sessions.Remove(key);
+            }
+
+            return session;
+        }
+    }
+
+    private UI.IChangedFileStepper? TakeStepper(string leftPath, string rightPath)
+    {
+        lock (_steppers)
+        {
+            var key = (Path.GetFullPath(leftPath).ToLowerInvariant(), Path.GetFullPath(rightPath).ToLowerInvariant());
+            if (_steppers.TryGetValue(key, out var stepper))
+            {
+                _steppers.Remove(key);
+            }
+
+            return stepper;
+        }
+    }
+
     public async Task OpenComparisonAsync(string leftPath, string rightPath)
     {
         if (IsImageFile(leftPath) && IsImageFile(rightPath))
@@ -138,10 +197,14 @@ public sealed class DiffRapidPackage : AsyncPackage
                 {
                     left = await Task.Run(() => AsComparableText(leftPath, leftApi));
                     right = await Task.Run(() => AsComparableText(rightPath, rightApi));
-                    var control = await TextDiffControl.CreateAsync(this, left, right, (await DiffRapidSettings.ReadAsync(this)).Compare);
+                    var settings = await DiffRapidSettings.ReadAsync(this);
+                    var control = await TextDiffControl.CreateAsync(this, left, right, settings.Compare, settings.WordWrap);
                     control.LeftLabel = SourceLabel(leftPath, left);
                     control.RightLabel = SourceLabel(rightPath, right);
                     control.MarkExtracted(left: control.LeftLabel is not null, right: control.RightLabel is not null);
+                    control.AttachStepper(TakeStepper(leftPath, rightPath));
+                    control.SessionSource = (leftPath, rightPath);
+                    control.ApplySession(TakeSession(leftPath, rightPath));
                     return control;
                 }
                 catch
@@ -185,10 +248,14 @@ public sealed class DiffRapidPackage : AsyncPackage
             "Loading the comparison",
             async () =>
             {
-                var control = await TextDiffControl.CreateAsync(this, left.Path, right.Path, (await DiffRapidSettings.ReadAsync(this)).Compare);
+                var settings = await DiffRapidSettings.ReadAsync(this);
+                var control = await TextDiffControl.CreateAsync(this, left.Path, right.Path, settings.Compare, settings.WordWrap);
                 control.LeftLabel = SourceLabel(leftPath, left.Path);
                 control.RightLabel = SourceLabel(rightPath, right.Path);
                 control.MarkExtracted(left: true, right: true);
+                control.AttachStepper(TakeStepper(leftPath, rightPath));
+                control.SessionSource = (leftPath, rightPath);
+                control.ApplySession(TakeSession(leftPath, rightPath));
                 return control;
             },
             Path.GetFileName(leftPath) + " ↔ " + Path.GetFileName(rightPath) + " (" + steps + ")",
@@ -364,8 +431,47 @@ public sealed class DiffRapidPackage : AsyncPackage
     public Task OpenFolderComparisonAsync(string leftPath, string rightPath) =>
         OpenDocumentAsync(
             "Loading the folder comparison",
-            async () => new FolderDiffControl(this, leftPath, rightPath, (await DiffRapidSettings.ReadAsync(this)).Folder),
+            async () =>
+            {
+                // An archive (.zip, .nupkg, .vsix …) is unpacked to a temporary folder, read-only, for the life of the view.
+                var staged = new List<IDisposable>();
+                try
+                {
+                    var left = await Task.Run(() => FolderStaging.OpenSpecAsync(leftPath, DisposalToken));
+                    staged.Add(left);
+                    var right = await Task.Run(() => FolderStaging.OpenSpecAsync(rightPath, DisposalToken));
+                    staged.Add(right);
+                    var archive = FolderStaging.IsArchive(leftPath) || FolderStaging.IsArchive(rightPath) || FolderStaging.TrySplitRevision(leftPath, out _, out _) || FolderStaging.TrySplitRevision(rightPath, out _, out _);
+                    var folderOptions = (await DiffRapidSettings.ReadAsync(this)).Folder;
+
+                    // Git writes a revision's text files with this machine's line endings (core.autocrlf), which can
+                    // differ from the working tree's, so they must not make otherwise equal files look changed.
+                    if (FolderStaging.TrySplitRevision(leftPath, out _, out _) || FolderStaging.TrySplitRevision(rightPath, out _, out _))
+                    {
+                        folderOptions = folderOptions with { TextOptions = folderOptions.TextOptions with { IgnoreLineEndings = true } };
+                    }
+
+                    return new FolderDiffControl(this, left.Path, right.Path, folderOptions, archive ? staged : null, left.IsTemporary ? left.Label : null, right.IsTemporary ? right.Label : null);
+                }
+                catch
+                {
+                    foreach (var item in staged)
+                    {
+                        item.Dispose();
+                    }
+
+                    throw;
+                }
+            },
             FolderName(leftPath) + " ↔ " + FolderName(rightPath),
+            hostsEditors: false);
+
+    /// <summary>Opens the Change Map of a git repository, comparing HEAD with the working tree to start with.</summary>
+    internal Task OpenChangeMapAsync(DiffRapid.Core.Git.GitRepository repository) =>
+        OpenDocumentAsync(
+            "Loading the change map",
+            () => Task.FromResult<FrameworkElement>(new ChangeMapControl(this, repository)),
+            FolderName(repository.Root) + " · Change Map",
             hostsEditors: false);
 
     /// <summary>Opens a three-way comparison of two folders and the folder both started from.</summary>
@@ -380,7 +486,7 @@ public sealed class DiffRapidPackage : AsyncPackage
     public Task OpenMergeAsync(string leftPath, string basePath, string rightPath, string resultPath) =>
         OpenDocumentAsync(
             "Loading the merge",
-            async () => await MergeControl.CreateAsync(this, leftPath, basePath, rightPath, resultPath, (await DiffRapidSettings.ReadAsync(this)).Compare),
+            async () => await MergeControl.CreateAsync(this, leftPath, basePath, rightPath, resultPath, (await DiffRapidSettings.ReadAsync(this)).Compare, (await DiffRapidSettings.ReadAsync(this)).WordWrap),
             Path.GetFileName(resultPath) + " (merge)",
             hostsEditors: true);
 

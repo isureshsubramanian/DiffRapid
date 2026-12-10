@@ -35,7 +35,9 @@ public static class TextComparer
         var leftKeys = normalizer.ToKeys(left, cancellationToken);
         var rightKeys = normalizer.ToKeys(right, cancellationToken);
 
-        var hunks = ComputeHunks(leftKeys, rightKeys, options.Algorithm, cancellationToken);
+        var hunks = options.Anchors.Count == 0
+            ? ComputeHunks(leftKeys, rightKeys, options.Algorithm, cancellationToken)
+            : ComputeAnchoredHunks(leftKeys, rightKeys, options.Anchors, options.Algorithm, cancellationToken);
 
         if (options.IgnoreBlankLines)
         {
@@ -67,6 +69,70 @@ public static class TextComparer
         var changedB = new bool[b.Length];
         DiffAlgorithms.Create(algorithm).Compare(a, b, changedA, changedB, cancellationToken);
         return BuildHunks(changedA, changedB);
+    }
+
+    // Compares the stretches between anchors on their own and pairs each anchor's two lines (a one-line hunk when
+    // they differ); hunks that touch across an anchor are joined so a change next to an anchor stays one block.
+    private static List<DiffHunk> ComputeAnchoredHunks(
+        int[] leftKeys, int[] rightKeys, IReadOnlyList<LineAnchor> anchors, DiffAlgorithmKind algorithm, CancellationToken cancellationToken)
+    {
+        var previous = new LineAnchor(-1, -1);
+        foreach (var anchor in anchors)
+        {
+            if (anchor.LeftLine <= previous.LeftLine || anchor.RightLine <= previous.RightLine
+                || anchor.LeftLine >= leftKeys.Length || anchor.RightLine >= rightKeys.Length)
+            {
+                throw new ArgumentException(
+                    $"The alignment of line {anchor.LeftLine + 1} with line {anchor.RightLine + 1} is out of order or outside the files.", nameof(anchors));
+            }
+
+            previous = anchor;
+        }
+
+        var hunks = new List<DiffHunk>();
+        int leftStart = 0, rightStart = 0;
+        void Segment(int leftEnd, int rightEnd)
+        {
+            var a = new int[leftEnd - leftStart];
+            var b = new int[rightEnd - rightStart];
+            Array.Copy(leftKeys, leftStart, a, 0, a.Length);
+            Array.Copy(rightKeys, rightStart, b, 0, b.Length);
+            foreach (var hunk in ComputeHunks(a, b, algorithm, cancellationToken))
+            {
+                Add(new DiffHunk(hunk.LeftStart + leftStart, hunk.LeftCount, hunk.RightStart + rightStart, hunk.RightCount));
+            }
+        }
+
+        void Add(DiffHunk hunk, bool anchorPair = false)
+        {
+            // Lines of a hunk pair up by position, so an anchor pair joins the hunk before it only when that hunk has
+            // as many lines on each side; otherwise the join would pair the anchor line with some other line.
+            if (hunks.Count > 0 && hunks[hunks.Count - 1] is { } last && last.LeftEnd == hunk.LeftStart && last.RightEnd == hunk.RightStart
+                && (!anchorPair || last.LeftCount == last.RightCount))
+            {
+                hunks[hunks.Count - 1] = new DiffHunk(last.LeftStart, last.LeftCount + hunk.LeftCount, last.RightStart, last.RightCount + hunk.RightCount);
+            }
+            else
+            {
+                hunks.Add(hunk);
+            }
+        }
+
+        foreach (var anchor in anchors)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Segment(anchor.LeftLine, anchor.RightLine);
+            if (leftKeys[anchor.LeftLine] != rightKeys[anchor.RightLine])
+            {
+                Add(new DiffHunk(anchor.LeftLine, 1, anchor.RightLine, 1), anchorPair: true);
+            }
+
+            leftStart = anchor.LeftLine + 1;
+            rightStart = anchor.RightLine + 1;
+        }
+
+        Segment(leftKeys.Length, rightKeys.Length);
+        return hunks;
     }
 
     internal static List<DiffHunk> BuildHunks(bool[] changedA, bool[] changedB)
