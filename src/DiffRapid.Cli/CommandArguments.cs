@@ -60,6 +60,7 @@ internal static partial class Program
         ["plugins"] = new([], []),
         ["struct"] = new(["ordered"], ["format", "array-key"]),
         ["semantic"] = CommandSchema.Compare.With([], ["ignore"]),
+        ["map"] = new(["json"], ["dir"]),
         ["mcp"] = new([], ["root"]),
     };
 

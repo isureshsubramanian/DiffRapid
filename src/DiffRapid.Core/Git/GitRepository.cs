@@ -29,7 +29,7 @@ public sealed class GitException : IOException
 public sealed record GitCommit(string Sha, string ShortSha, string Author, DateTimeOffset Date, string Subject, string PathAtCommit);
 
 /// <summary>Reads file revisions using the Git command line.</summary>
-public sealed class GitRepository : IVersionControl
+public sealed partial class GitRepository : IVersionControl
 {
     private readonly IProcessRunner _runner;
     private readonly string _executable;

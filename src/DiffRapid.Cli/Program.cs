@@ -100,6 +100,9 @@ internal static partial class Program
                          Compares PNG or BMP images; --diff-out writes the differences highlighted.
           diffrapid api <left.dll|.nupkg> [<right.dll|.nupkg>] [--breaking-only]
                          One file: print its public API. Two: list API changes, marking breaking ones.
+          diffrapid map <from> [<to>] [--dir <repo>] [--json]
+                         What changed between two Git revisions, by project: references, packages and the public API of
+                         C# source. Without <to>, compares with the working tree. Exit 1 when anything changed.
           diffrapid plugins                      list the built-in unpackers and prediffers
           diffrapid mcp [--root <dir>]...         print MCP client registration JSON; each --root is a folder the server may read
 
@@ -189,6 +192,7 @@ internal static partial class Program
                 "plugins" => RunPlugins(parsed),
                 "struct" => RunStructured(parsed),
                 "semantic" => RunSemantic(parsed),
+                "map" => await RunMapAsync(parsed, cancellationToken).ConfigureAwait(false),
                 "mcp" => RunMcp(parsed),
                 _ => Fail($"Unknown command '{args[0]}'. Run 'diffrapid --help'."),
             };
