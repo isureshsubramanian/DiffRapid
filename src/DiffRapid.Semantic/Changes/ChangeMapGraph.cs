@@ -99,7 +99,8 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
         var boxes = new List<MapBox>();
         var position = new Dictionary<string, double>(StringComparer.Ordinal);
         var parents = arrows.ToLookup(arrow => arrow.To, arrow => arrow.From, StringComparer.Ordinal);
-        var row = 0;
+        var hasOther = map.Files.Any(file => file.Project is null);
+        var row = hasOther ? 1 : 0;
         foreach (var level in kept.Values.GroupBy(box => levels[box.Id]).OrderBy(group => group.Key))
         {
             // A box goes under the middle of what points at it, which keeps most arrows from crossing.
@@ -119,9 +120,9 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
             row += (ordered.Count + maxColumns - 1) / maxColumns;
         }
 
-        if (map.Files.Any(file => file.Project is null))
+        if (hasOther)
         {
-            boxes.Add(new MapBox(OtherId, "Other files", false, ChangeStatus.Changed, row, 0));
+            boxes.Insert(0, new MapBox(OtherId, "Other files", false, ChangeStatus.Changed, 0, 0));
         }
 
         return new ChangeMapGraph(boxes, arrows, candidates.Count - kept.Count);

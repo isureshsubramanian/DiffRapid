@@ -53,6 +53,7 @@ agents can call.
 ## What's new in 1.1.1
 
 - **Change Map:** the **Files changed** card opens a list of every changed file (click one to open the comparison), each project lists its own files, and files outside any project, such as the README, get an **Other files** card.
+- **About:** **Tools > DiffRapid: About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
 - **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
 - **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
 - **Git in other languages:** a file that does not exist at a revision is recognised when Git is set to a language

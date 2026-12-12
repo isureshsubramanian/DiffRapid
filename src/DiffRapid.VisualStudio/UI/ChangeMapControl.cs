@@ -217,6 +217,11 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
     private FrameworkElement BuildFooter()
     {
         var bar = new DockPanel { Margin = new Thickness(24, 5, 24, 6) };
+        var about = ChangeMapStyle.BareButton(ChangeMapStyle.Muted(AboutDialog.Summary + "  ·  About"), "About DiffRapid", () => new AboutDialog().ShowModal());
+        about.ToolTip = "Version, build number and links";
+        about.Margin = new Thickness(16, 0, 0, 0);
+        SetDock(about, Dock.Right);
+        bar.Children.Add(about);
         SetDock(_status, Dock.Right);
         bar.Children.Add(_status);
         bar.Children.Add(_hint);

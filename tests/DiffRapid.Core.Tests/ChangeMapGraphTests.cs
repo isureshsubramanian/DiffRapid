@@ -34,7 +34,7 @@ public class ChangeMapGraphTests
     }
 
     [Fact]
-    public void Files_outside_every_project_get_a_box_of_their_own_at_the_bottom()
+    public void Files_outside_every_project_get_a_box_of_their_own_in_the_top_row()
     {
         var map = Map(new[] { Project("App", ChangeStatus.Changed), Project("Core") }, new[] { Link("App", "Core") }) with
         {
@@ -45,7 +45,8 @@ public class ChangeMapGraphTests
         var other = ChangeMapGraph.Arrange(map, onlyNearChanges: true).Boxes.Single(box => box.Id == ChangeMapGraph.OtherId);
 
         Assert.Equal("Other files", other.Title);
-        Assert.Equal(2, other.Row);
+        Assert.Equal(0, other.Row);
+        Assert.Equal(1, ChangeMapGraph.Arrange(map).Boxes.Single(box => box.Title == "App").Row);
         Assert.DoesNotContain(ChangeMapGraph.Arrange(Map(new[] { Project("App") }, new ProjectLink[0])).Boxes, box => box.Id == ChangeMapGraph.OtherId);
     }
 

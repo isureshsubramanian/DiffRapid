@@ -177,6 +177,15 @@
         </Strings>
       </Button>
 
+      <Button guid="guidDiffRapidCommandSet" id="cmdidAbout" priority="0x0107" type="Button">
+        <Parent guid="guidDiffRapidCommandSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>DiffRapid: About...</ButtonText>
+          <CanonicalName>.DiffRapid.About</CanonicalName>
+          <LocCanonicalName>.DiffRapid.About</LocCanonicalName>
+        </Strings>
+      </Button>
+
       <Button guid="guidDiffRapidCommandSet" id="cmdidApplyPatch" priority="0x0103" type="Button">
         <Parent guid="guidDiffRapidCommandSet" id="ToolsMenuGroup" />
         <Strings>
@@ -287,6 +296,7 @@
       <IDSymbol name="cmdidViewSelectedPatch" value="0x010F" />
       <IDSymbol name="cmdidOpenSession" value="0x0110" />
       <IDSymbol name="cmdidChangeMap" value="0x0111" />
+      <IDSymbol name="cmdidAbout" value="0x0112" />
       <IDSymbol name="cmdidPreviousDifference" value="0x0200" />
       <IDSymbol name="cmdidNextDifference" value="0x0201" />
       <IDSymbol name="cmdidCopyToLeft" value="0x0202" />
