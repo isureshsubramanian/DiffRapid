@@ -50,7 +50,7 @@ agents can call.
   Ollama, LM Studio); secrets are masked and nothing changes until you accept it.
 - **Agent-ready.** A read-only MCP server gives Claude Code, Copilot and other agents structured diffs.
 
-## What's new in 1.1.1
+## What's new in 1.2.0
 
 - **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
 - **Menu:** the DiffRapid commands in the Tools menu are now grouped under one **Tools > DiffRapid** submenu. Shortcuts you assigned to them keep working.
