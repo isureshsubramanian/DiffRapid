@@ -53,7 +53,7 @@ agents can call.
 ## What's new in 1.1.1
 
 - **Change Map:** the **Files changed** card opens a list of every changed file (click one to open the comparison), each project lists its own files, and files outside any project, such as the README, get an **Other files** card.
-- **About:** **Tools > DiffRapid: About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
+- **About:** **Tools > DiffRapid > About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
 - **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
 - **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
 - **Git in other languages:** a file that does not exist at a revision is recognised when Git is set to a language
@@ -63,7 +63,7 @@ agents can call.
 
 ## What's new in 1.1.0
 
-- **Change Map.** *Tools > DiffRapid: Change Map...* shows which projects, packages and public APIs changed between two
+- **Change Map.** *Tools > DiffRapid > Change Map...* shows which projects, packages and public APIs changed between two
   Git revisions, or since your last commit (`diffrapid map` on the command line).
 - **PDF compare.** PDFs open as text, page by page (`=== Page 2 ===`), in Visual Studio, the command line and MCP.
 - **Archives and Git revisions as folder sides.** Compare a `.zip`, `.nupkg`, `.vsix`, `.jar` or `.war` with a folder, or a
@@ -77,8 +77,8 @@ agents can call.
   stretches around them separately (`--align 40:52`).
 - **Review comments and sessions.** Add notes to lines, see them in a **Comments** list and in HTML, Markdown and JSON
   reports (`--comment`), and **Save session** to reopen a comparison with its comments and alignment
-  (*Tools > DiffRapid: Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
-- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid: View Patch...*, the
+  (*Tools > DiffRapid > Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
+- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid > View Patch...*, the
   Solution Explorer right-click on a `.patch` or `.diff`, or `diffrapid patch-view`.
 - **Smarter merge and noise filtering.** Auto-resolve now combines C# members added or edited by both sides
   (`diffrapid resolve --structural`), repeated renames are grouped as refactorings, and reformat-only changes are
@@ -104,7 +104,7 @@ agents can call.
 
 ### Change Map
 
-**Tools > DiffRapid: Change Map...** answers "what did this change do to the solution?" before you read it line by line.
+**Tools > DiffRapid > Change Map...** answers "what did this change do to the solution?" before you read it line by line.
 It compares `HEAD` with your working tree; type any branch, tag or commit in **From** and **To** to compare those instead.
 
 | | |
@@ -158,7 +158,7 @@ compile. The trade-off: inherited members and values computed by MSBuild are not
 
 - **Apply Patch** previews every file, applies only the files you select, supports reverse and fuzz, and writes atomically.
 - **View Patch** shows a patch's before and after without applying it (one file as a text comparison, several as a folder
-  comparison): *Tools > DiffRapid: View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
+  comparison): *Tools > DiffRapid > View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
 - **Local history** keeps a copy of each saved file (configurable retention). Use *Compare with Local History*
   from the editor or Solution Explorer, or `diffrapid history` on the command line.
 
@@ -193,7 +193,7 @@ Requires Visual Studio 2026 on Windows (x64 or ARM64). Visual Studio 2022 17.14 
 ### First comparison
 
 1. Select two files in Solution Explorer, then right-click and choose **Compare Selected with DiffRapid**.
-2. Or use **Tools > DiffRapid: Compare Files...**, **Compare Folders...** or **Merge Files...**.
+2. Or use **Tools > DiffRapid > Compare Files...**, **Compare Folders...** or **Merge Files...**.
 
 ### Build from source
 

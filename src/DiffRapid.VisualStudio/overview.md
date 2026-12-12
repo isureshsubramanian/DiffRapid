@@ -12,7 +12,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 ## What's new in 1.1.1
 
 - **Change Map:** click **Files changed** to list every changed file and open its comparison; files outside any project, such as the README, appear in an **Other files** card.
-- **About:** **Tools > DiffRapid: About...** shows the version and build number, with a button that copies them for a bug report.
+- **About:** **Tools > DiffRapid > About...** shows the version and build number, with a button that copies them for a bug report.
 - **Fixes:** re-applying a case-only rename patch, `diff -o` on the command line, Git set to a language other than
   English, and a clearer message when an AI service reports no credit.
 
@@ -32,7 +32,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 
 ## See the whole change at a glance
 
-**Tools > DiffRapid: Change Map...** shows what your uncommitted work, or any branch or commit, did to the solution:
+**Tools > DiffRapid > Change Map...** shows what your uncommitted work, or any branch or commit, did to the solution:
 
 - **Summary figures:** projects changed, files changed, breaking changes and packages.
 - **A diagram you can arrange:** projects and changed packages with their references; drag the cards where you want them.
@@ -75,7 +75,7 @@ and never changes your files: proposals are applied only when you choose *Use pr
 ## Getting started
 
 1. Select two files in Solution Explorer, right-click and choose **Compare Selected with DiffRapid**.
-2. Or use **Tools > DiffRapid: Compare Files...**, **Compare Folders...** or **Merge Files...**.
+2. Or use **Tools > DiffRapid > Compare Files...**, **Compare Folders...** or **Merge Files...**.
    In a Git repository, try **Change Map...** to see what you have changed.
 3. Adjust behaviour in **Tools > Options > DiffRapid** and colours in
    **Tools > Options > Environment > Fonts and Colors** (items starting with "DiffRapid").
