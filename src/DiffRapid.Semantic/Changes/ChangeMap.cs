@@ -44,6 +44,12 @@ public sealed record ProjectNode(
     public int BreakingChanges => ApiChanges.Count(change => change.IsBreaking);
 }
 
+/// <summary>A file that differs between the two states.</summary>
+/// <param name="Path">The repository-relative path.</param>
+/// <param name="Status">Added, removed or changed.</param>
+/// <param name="Project">The path of the project file that owns it; null when it belongs to no project.</param>
+public sealed record ChangedFile(string Path, ChangeStatus Status, string? Project);
+
 /// <summary>A project reference; <see cref="From"/> and <see cref="To"/> are project file paths.</summary>
 public sealed record ProjectLink(string From, string To, ChangeStatus Status);
 
@@ -56,7 +62,8 @@ public sealed record PackageChange(string Project, string Package, ChangeStatus 
 /// <param name="Projects">Every project of either side, ordered by path.</param>
 /// <param name="Links">Project references of either side.</param>
 /// <param name="Packages">Package references that differ.</param>
-/// <param name="ChangedFiles">All changed files, including those outside any project.</param>
+/// <param name="ChangedFiles">How many files changed, including those outside any project.</param>
+/// <param name="Files">Every changed file, ordered by path.</param>
 /// <param name="Notes">Things that were skipped or could not be read.</param>
 public sealed record ChangeMapResult(
     string From,
@@ -65,4 +72,5 @@ public sealed record ChangeMapResult(
     IReadOnlyList<ProjectLink> Links,
     IReadOnlyList<PackageChange> Packages,
     int ChangedFiles,
+    IReadOnlyList<ChangedFile> Files,
     IReadOnlyList<string> Notes);

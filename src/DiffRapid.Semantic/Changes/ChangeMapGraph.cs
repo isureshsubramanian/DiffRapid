@@ -24,6 +24,9 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
 {
     private const string PackagePrefix = "package:";
 
+    /// <summary>The id of the box for changed files that belong to no project, such as the README.</summary>
+    public const string OtherId = "other:files";
+
     /// <summary>Arranges a change map in rows.</summary>
     /// <param name="map">The map to draw.</param>
     /// <param name="onlyNearChanges">Leaves out unchanged projects that have no direct reference to or from a change.</param>
@@ -114,6 +117,11 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
             }
 
             row += (ordered.Count + maxColumns - 1) / maxColumns;
+        }
+
+        if (map.Files.Any(file => file.Project is null))
+        {
+            boxes.Add(new MapBox(OtherId, "Other files", false, ChangeStatus.Changed, row, 0));
         }
 
         return new ChangeMapGraph(boxes, arrows, candidates.Count - kept.Count);

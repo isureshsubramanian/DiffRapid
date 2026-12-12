@@ -11,6 +11,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 
 ## What's new in 1.1.1
 
+- **Change Map:** click **Files changed** to list every changed file and open its comparison; files outside any project, such as the README, appear in an **Other files** card.
 - **Fixes:** re-applying a case-only rename patch, `diff -o` on the command line, Git set to a language other than
   English, and a clearer message when an AI service reports no credit.
 

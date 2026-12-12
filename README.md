@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1299%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1301%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -52,6 +52,7 @@ agents can call.
 
 ## What's new in 1.1.1
 
+- **Change Map:** the **Files changed** card opens a list of every changed file (click one to open the comparison), each project lists its own files, and files outside any project, such as the README, get an **Other files** card.
 - **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
 - **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
 - **Git in other languages:** a file that does not exist at a revision is recognised when Git is set to a language
@@ -308,7 +309,7 @@ See [src/DiffRapid.Mcp/README.md](src/DiffRapid.Mcp/README.md) for Claude Code, 
 
 | | |
 |---|---|
-| **Test suite** | 1,312 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
+| **Test suite** | 1,314 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
 | **Continuous integration** | GitHub Actions builds and tests the engine and command line on Windows and Ubuntu, and builds the extension on Windows |
 | **Safety** | Atomic writes for patches and sync, unsafe paths and links rejected, deletes to the Recycle Bin, AI requests tested without a network |
 | **Analyzers** | Nullable reference types and Visual Studio threading analyzers across the solution |

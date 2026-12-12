@@ -47,6 +47,7 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
     private readonly TextBlock _message = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), FontSize = 14 };
     private readonly StackPanel _details = new() { Margin = new Thickness(16) };
     private bool _noChanges;
+    private bool _filesView;
     private readonly TextBlock _status = ChangeMapStyle.Muted(string.Empty);
     private readonly TextBlock _hint = ChangeMapStyle.Muted("Read from source without building, so inherited members may be missed.");
     private readonly TextBlock _zoom = ChangeMapStyle.Muted("100%");
@@ -333,6 +334,7 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
         _subtitle.Text = $"{FolderName(_repository.Root)}  ·  {from} → {to ?? "working tree"}";
         _map = null;
         _selected = null;
+        _filesView = false;
         Render();
         ShowMessage("Comparing…");
         _status.Text = "Comparing…";
@@ -410,7 +412,7 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
     {
         RenderMetrics();
         var graph = _map is null ? new ChangeMapGraph(Array.Empty<MapBox>(), Array.Empty<MapArrow>(), 0) : ChangeMapGraph.Arrange(_map, _onlyNear);
-        _diagram.Show(_map ?? new ChangeMapResult(string.Empty, null, Array.Empty<ProjectNode>(), Array.Empty<ProjectLink>(), Array.Empty<PackageChange>(), 0, Array.Empty<string>()), graph);
+        _diagram.Show(_map ?? new ChangeMapResult(string.Empty, null, Array.Empty<ProjectNode>(), Array.Empty<ProjectLink>(), Array.Empty<PackageChange>(), 0, Array.Empty<ChangedFile>(), Array.Empty<string>()), graph);
         _diagram.Select(_selected);
 
         var shown = new HashSet<string>(graph.Boxes.Select(box => box.Id), StringComparer.Ordinal);
@@ -457,7 +459,20 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
 
         string Value(int number) => map is null ? "–" : number.ToString("N0");
         _metrics.Children.Add(Metric("PROJECTS CHANGED", Value(changed), map is null ? string.Empty : $"of {map.Projects.Count:N0}", null));
-        _metrics.Children.Add(Metric("FILES CHANGED", Value(map?.ChangedFiles ?? 0), string.Empty, null));
+        var outside = map?.Files.Count(file => file.Project is null) ?? 0;
+        var files = Metric("FILES CHANGED", Value(map?.ChangedFiles ?? 0), outside > 0 ? $"{outside:N0} in no project" : map?.ChangedFiles > 0 ? "show list" : string.Empty, null);
+        if (map?.ChangedFiles > 0)
+        {
+            var open = ChangeMapStyle.BareButton(files, "Files changed, show the list", ShowAllFiles);
+            open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            open.ToolTip = "Show every changed file";
+            _metrics.Children.Add(open);
+        }
+        else
+        {
+            _metrics.Children.Add(files);
+        }
+
         _metrics.Children.Add(Metric("BREAKING CHANGES", Value(breaking), breaking > 0 ? "review before release" : string.Empty, breaking > 0 ? DiffTheme.RemovedBrush : null));
         _metrics.Children.Add(Metric("PACKAGES", Value(packages), packageNote, null));
     }
@@ -490,8 +505,18 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
         return card;
     }
 
+    private void ShowAllFiles()
+    {
+        _filesView = true;
+        _selected = null;
+        _diagram.Select(null);
+        _list.SelectedItem = null;
+        RenderDetails();
+    }
+
     private void Select(string id)
     {
+        _filesView = false;
         _selected = id;
         _diagram.Select(id);
         _list.SelectedItem = _list.Items.OfType<ProjectRow>().FirstOrDefault(row => row.Id == id);
@@ -501,9 +526,21 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
     private void RenderDetails()
     {
         _details.Children.Clear();
+        if (_map is { } all && _filesView)
+        {
+            RenderFiles(all, false);
+            return;
+        }
+
         if (_map is not { } map || _selected is not { } id)
         {
             _details.Children.Add(Wrapped(ChangeMapStyle.Muted("Pick a project to see what changed in it.")));
+            return;
+        }
+
+        if (id == ChangeMapGraph.OtherId)
+        {
+            RenderFiles(map, true);
             return;
         }
 
@@ -545,6 +582,13 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
                 : "No public API changes.")));
         }
 
+        var projectFiles = map.Files.Where(file => file.Project == project.Path).ToList();
+        if (projectFiles.Count > 0)
+        {
+            Section("CHANGED FILES");
+            AddFiles(projectFiles);
+        }
+
         var packages = map.Packages.Where(change => change.Project == project.Path).ToList();
         if (packages.Count > 0)
         {
@@ -563,6 +607,50 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
             {
                 Row(Path.GetFileNameWithoutExtension(link.To), link.To, link.Status);
             }
+        }
+    }
+
+    // Changed files, grouped by the project that owns them; those outside every project come last.
+    private void RenderFiles(ChangeMapResult map, bool outsideOnly)
+    {
+        var files = map.Files.Where(file => !outsideOnly || file.Project is null).ToList();
+        Title(
+            outsideOnly ? "Other files" : "Changed files",
+            outsideOnly ? "Changed files that belong to no project, such as the README." : $"{files.Count:N0} in total. Click one to open the comparison.");
+        var names = map.Projects.ToDictionary(project => project.Path, project => project.Name, StringComparer.Ordinal);
+        var shown = 0;
+        foreach (var group in files.GroupBy(file => file.Project).OrderBy(group => group.Key is null).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!outsideOnly)
+            {
+                Section(group.Key is null ? "NOT IN A PROJECT" : (group.Key is { } key && names.TryGetValue(key, out var name) ? name : group.Key).ToUpperInvariant());
+            }
+
+            var take = group.Take(Math.Max(0, MaxDetailItems - shown)).ToList();
+            AddFiles(take);
+            shown += take.Count;
+        }
+
+        if (files.Count > shown)
+        {
+            _details.Children.Add(Wrapped(ChangeMapStyle.Muted($"{files.Count - shown:N0} more are not listed.")));
+        }
+    }
+
+    private void AddFiles(IEnumerable<ChangedFile> files)
+    {
+        foreach (var file in files.Take(MaxDetailItems))
+        {
+            var (word, brush) = ChangeMapStyle.Describe(file.Status);
+            var folder = Path.GetDirectoryName(file.Path)?.Replace('\\', '/') ?? string.Empty;
+            var button = ChangeMapStyle.BareButton(
+                ChangeMapStyle.Card(ItemContent(Path.GetFileName(file.Path), ChangeMapStyle.Pill(word, brush), Code((folder.Length == 0 ? "repository root" : folder) + "  → open diff")), 8),
+                $"{file.Path}, {word}, open the comparison",
+                () => Open(new SourceApiChange(file.Status, false, file.Path, null, null, file.Path, 1)));
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Margin = new Thickness(0, 0, 0, 4);
+            button.ToolTip = file.Path;
+            _details.Children.Add(button);
         }
     }
 

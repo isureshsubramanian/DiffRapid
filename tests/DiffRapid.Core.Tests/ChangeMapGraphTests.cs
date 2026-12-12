@@ -12,7 +12,7 @@ public class ChangeMapGraphTests
     private static ProjectLink Link(string from, string to) => new(from, to, ChangeStatus.Unchanged);
 
     private static ChangeMapResult Map(ProjectNode[] projects, ProjectLink[] links, params PackageChange[] packages) =>
-        new("a", null, projects, links, packages, 0, new string[0]);
+        new("a", null, projects, links, packages, 0, new ChangedFile[0], new string[0]);
 
     private static MapBox Box(ChangeMapGraph graph, string title) => graph.Boxes.Single(box => box.Title == title);
 
@@ -31,6 +31,22 @@ public class ChangeMapGraphTests
         Assert.True(Box(graph, "Serilog").IsPackage);
         Assert.Equal(4, graph.Arrows.Count);
         Assert.Equal(0, graph.Hidden);
+    }
+
+    [Fact]
+    public void Files_outside_every_project_get_a_box_of_their_own_at_the_bottom()
+    {
+        var map = Map(new[] { Project("App", ChangeStatus.Changed), Project("Core") }, new[] { Link("App", "Core") }) with
+        {
+            ChangedFiles = 2,
+            Files = new[] { new ChangedFile("README.md", ChangeStatus.Changed, null), new ChangedFile("App", ChangeStatus.Changed, "App") },
+        };
+
+        var other = ChangeMapGraph.Arrange(map, onlyNearChanges: true).Boxes.Single(box => box.Id == ChangeMapGraph.OtherId);
+
+        Assert.Equal("Other files", other.Title);
+        Assert.Equal(2, other.Row);
+        Assert.DoesNotContain(ChangeMapGraph.Arrange(Map(new[] { Project("App") }, new ProjectLink[0])).Boxes, box => box.Id == ChangeMapGraph.OtherId);
     }
 
     [Fact]
