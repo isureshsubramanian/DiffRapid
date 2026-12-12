@@ -9,6 +9,11 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 > Please report problems and ideas on
 > [GitHub](https://github.com/isureshsubramanian/DiffRapid/issues).
 
+## What's new in 1.1.1
+
+- **Fixes:** re-applying a case-only rename patch, `diff -o` on the command line, Git set to a language other than
+  English, and a clearer message when an AI service reports no credit.
+
 ## What's new in 1.1.0
 
 - **Change Map:** a diagram of which projects, packages and public APIs changed on your branch.
