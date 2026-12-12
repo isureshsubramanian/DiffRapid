@@ -428,6 +428,15 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
             .ThenBy(project => project.Name, StringComparer.OrdinalIgnoreCase)
             .Select(project => new ProjectRow(project))
             .ToList();
+
+        // Files outside every project have no project row; they get one of their own, as in the diagram.
+        var outside = _map?.Files.Count(file => file.Project is null) ?? 0;
+        var wanted = _map is null ? null : FocusIds(_map);
+        if (outside > 0 && (wanted is null || wanted.Contains(ChangeMapGraph.OtherId)))
+        {
+            rows.Insert(0, new ProjectRow(outside));
+        }
+
         _list.ItemsSource = rows;
         _list.SelectedItem = rows.FirstOrDefault(row => row.Id == _selected);
 
@@ -927,6 +936,17 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
 
     private sealed class ProjectRow
     {
+        public ProjectRow(int otherFiles)
+        {
+            Id = ChangeMapGraph.OtherId;
+            Name = "Other changes";
+            (StatusText, StatusBrush) = ChangeMapStyle.Describe(ChangeStatus.Changed);
+            StatusTint = DiffTheme.Tint(StatusBrush);
+            Files = otherFiles.ToString("N0");
+            Api = "–";
+            Breaking = "–";
+        }
+
         public ProjectRow(ProjectNode project)
         {
             Id = project.Path;
