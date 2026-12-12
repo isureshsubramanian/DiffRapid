@@ -31,6 +31,27 @@ public sealed class CliTests
     }
 
     [Fact]
+    public async Task DiffWritesTheUnifiedDiffToTheOutputFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var left = Path.Combine(directory, "left.txt");
+            var right = Path.Combine(directory, "right.txt");
+            var output = Path.Combine(directory, "out.patch");
+            File.WriteAllText(left, "a\n");
+            File.WriteAllText(right, "b\n");
+            Assert.Equal(1, await Program.Main(["diff", left, right, "-o", output, "--left-label", "a/x", "--right-label", "b/x"]));
+            Assert.Equal("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", File.ReadAllText(output));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task UnexpectedErrorsAndCancellationExitWithMessageOnly()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());

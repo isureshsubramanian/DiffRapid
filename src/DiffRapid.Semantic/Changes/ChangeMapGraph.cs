@@ -24,18 +24,31 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
 {
     private const string PackagePrefix = "package:";
 
+    /// <summary>The id of the box for changed files that belong to no project, such as the README.</summary>
+    public const string OtherId = "other:files";
+
+    /// <summary>The id of the box of a package.</summary>
+    public static string PackageId(string name) => PackagePrefix + name;
+
     /// <summary>Arranges a change map in rows.</summary>
     /// <param name="map">The map to draw.</param>
     /// <param name="onlyNearChanges">Leaves out unchanged projects that have no direct reference to or from a change.</param>
     /// <param name="maxBoxes">The most boxes to place; changes are kept first.</param>
     /// <param name="maxColumns">The most boxes in a row; a wider level continues on the next row.</param>
-    public static ChangeMapGraph Arrange(ChangeMapResult map, bool onlyNearChanges = false, int maxBoxes = 100, int maxColumns = 5)
+    /// <param name="onlyIds">When given, only the boxes with these ids (project paths, package ids, <see cref="OtherId"/>) are placed.</param>
+    public static ChangeMapGraph Arrange(
+        ChangeMapResult map,
+        bool onlyNearChanges = false,
+        int maxBoxes = 100,
+        int maxColumns = 5,
+        IReadOnlyCollection<string>? onlyIds = null)
     {
         if (map is null)
         {
             throw new ArgumentNullException(nameof(map));
         }
 
+        var wanted = onlyIds is null ? null : new HashSet<string>(onlyIds, StringComparer.OrdinalIgnoreCase);
         var projects = map.Projects.ToDictionary(project => project.Path, StringComparer.Ordinal);
         var changed = new HashSet<string>(
             map.Projects.Where(project => project.Status != ChangeStatus.Unchanged).Select(project => project.Path),
@@ -76,6 +89,7 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
             .ToList();
         var kept = candidates
             .Where(box => !onlyNearChanges || box.Rank < 3)
+            .Where(box => wanted is null || wanted.Contains(box.Id))
             .OrderBy(box => box.Rank)
             .ThenBy(box => box.Title, StringComparer.OrdinalIgnoreCase)
             .Take(Math.Max(0, maxBoxes))
@@ -96,7 +110,8 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
         var boxes = new List<MapBox>();
         var position = new Dictionary<string, double>(StringComparer.Ordinal);
         var parents = arrows.ToLookup(arrow => arrow.To, arrow => arrow.From, StringComparer.Ordinal);
-        var row = 0;
+        var hasOther = map.Files.Any(file => file.Project is null) && (wanted is null || wanted.Contains(OtherId));
+        var row = hasOther ? 1 : 0;
         foreach (var level in kept.Values.GroupBy(box => levels[box.Id]).OrderBy(group => group.Key))
         {
             // A box goes under the middle of what points at it, which keeps most arrows from crossing.
@@ -114,6 +129,11 @@ public sealed record ChangeMapGraph(IReadOnlyList<MapBox> Boxes, IReadOnlyList<M
             }
 
             row += (ordered.Count + maxColumns - 1) / maxColumns;
+        }
+
+        if (hasOther)
+        {
+            boxes.Insert(0, new MapBox(OtherId, "Other changes", false, ChangeStatus.Changed, 0, 0));
         }
 
         return new ChangeMapGraph(boxes, arrows, candidates.Count - kept.Count);

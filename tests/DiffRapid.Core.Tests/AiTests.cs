@@ -157,6 +157,15 @@ public sealed class AiTests
     }
 
     [Fact]
+    public async Task TheQuotaMessageSaysApiBillingIsSeparateFromChatSubscriptions()
+    {
+        using var client = ClientReturning(new HttpResponseMessage((HttpStatusCode)429));
+        var exception = await Assert.ThrowsAsync<AiException>(() => client.CompleteAsync(Prompt));
+        Assert.Contains("no credit", exception.Message);
+        Assert.Contains("separate from a ChatGPT", exception.Message);
+    }
+
+    [Fact]
     public async Task StreamingRefusedForTheModelFallsBackToOneUnstreamedRequest()
     {
         var streamed = new List<bool>();

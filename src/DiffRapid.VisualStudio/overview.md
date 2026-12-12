@@ -9,6 +9,14 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 > Please report problems and ideas on
 > [GitHub](https://github.com/isureshsubramanian/DiffRapid/issues).
 
+## What's new in 1.2.0
+
+- **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
+- **Menu:** the DiffRapid commands in the Tools menu are now grouped under one **Tools > DiffRapid** submenu. Shortcuts you assigned to them keep working.
+- **About:** **Tools > DiffRapid > About...** shows the version and build number, with a button that copies them for a bug report.
+- **Fixes:** re-applying a case-only rename patch, `diff -o` on the command line, Git set to a language other than
+  English, and a clearer message when an AI service reports no credit.
+
 ## What's new in 1.1.0
 
 - **Change Map:** a diagram of which projects, packages and public APIs changed on your branch.
@@ -25,7 +33,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 
 ## See the whole change at a glance
 
-**Tools > DiffRapid: Change Map...** shows what your uncommitted work, or any branch or commit, did to the solution:
+**Tools > DiffRapid > Change Map...** shows what your uncommitted work, or any branch or commit, did to the solution:
 
 - **Summary figures:** projects changed, files changed, breaking changes and packages.
 - **A diagram you can arrange:** projects and changed packages with their references; drag the cards where you want them.
@@ -68,7 +76,7 @@ and never changes your files: proposals are applied only when you choose *Use pr
 ## Getting started
 
 1. Select two files in Solution Explorer, right-click and choose **Compare Selected with DiffRapid**.
-2. Or use **Tools > DiffRapid: Compare Files...**, **Compare Folders...** or **Merge Files...**.
+2. Or use **Tools > DiffRapid > Compare Files...**, **Compare Folders...** or **Merge Files...**.
    In a Git repository, try **Change Map...** to see what you have changed.
 3. Adjust behaviour in **Tools > Options > DiffRapid** and colours in
    **Tools > Options > Environment > Fonts and Colors** (items starting with "DiffRapid").

@@ -37,18 +37,17 @@ internal static partial class Program
 
         if (!args.Has("quiet"))
         {
-            var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))
+            // To the file given with -o (written atomically), else to standard output.
+            WriteText(args.Value("output"), writer =>
             {
-                NewLine = "\n"
-            };
-
-            UnifiedDiffWriter.Write(
-                stdout,
-                result,
-                args.Value("left-label") ?? leftPath,
-                args.Value("right-label") ?? rightPath,
-                args.IntValue("context", 3));
-            stdout.Flush();
+                writer.NewLine = "\n";
+                UnifiedDiffWriter.Write(
+                    writer,
+                    result,
+                    args.Value("left-label") ?? leftPath,
+                    args.Value("right-label") ?? rightPath,
+                    args.IntValue("context", 3));
+            });
         }
 
         if (args.Has("refactorings"))

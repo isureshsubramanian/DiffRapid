@@ -61,9 +61,14 @@ public sealed class ChangeMapBuilder
         var packages = ComparePackages(oldSide, newSide);
 
         var filesByProject = new Dictionary<string, int>(StringComparer.Ordinal);
+        var changedFiles = new List<ChangedFile>();
         foreach (var path in changed)
         {
             var project = newFiles.ContainsKey(path) ? newSide.OwnerOf(path) : oldSide.OwnerOf(path);
+            changedFiles.Add(new ChangedFile(
+                path,
+                !oldFiles.ContainsKey(path) ? ChangeStatus.Added : !newFiles.ContainsKey(path) ? ChangeStatus.Removed : ChangeStatus.Changed,
+                project));
             if (project is not null)
             {
                 filesByProject[project] = filesByProject.TryGetValue(project, out var count) ? count + 1 : 1;
@@ -98,7 +103,7 @@ public sealed class ChangeMapBuilder
                         apiChanges.TryGetValue(path, out var list) ? list : new List<SourceApiChange>());
                 })
                 .ToList();
-            return new ChangeMapResult(fromCommit, toCommit, projects, links, packages, changed.Count, notes.Distinct().ToList());
+            return new ChangeMapResult(fromCommit, toCommit, projects, links, packages, changed.Count, changedFiles, notes.Distinct().ToList());
         }
     }
 

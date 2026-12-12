@@ -332,14 +332,16 @@ public sealed partial class GitRepository : IVersionControl
             revision = check.Text.Trim();
         }
 
-        // One read: a missing path is told apart by git's two messages for it, "path 'x' does not exist in 'rev'"
-        // (or "(neither on disk nor in the index)") and "path 'x' exists on disk, but not in 'rev'" (or "the index").
+        // One read in the usual case. When it fails, listing the path tells a missing path from a real error; git's
+        // own message cannot, because git translates it when it runs in another language.
         var spec = (revision == ":0" ? ":0:" : revision + ":") + repoRelativePath;
         var result = await Run(cancellationToken, "cat-file", "blob", spec).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            if (result.Error.IndexOf("' does not exist", StringComparison.Ordinal) >= 0 ||
-                result.Error.IndexOf("' exists on disk, but not in ", StringComparison.Ordinal) >= 0)
+            var listing = revision == ":0"
+                ? await Run(cancellationToken, "--literal-pathspecs", "ls-files", "--cached", "--", repoRelativePath).ConfigureAwait(false)
+                : await Run(cancellationToken, "--literal-pathspecs", "ls-tree", "--name-only", revision, "--", repoRelativePath).ConfigureAwait(false);
+            if (listing.ExitCode == 0 && listing.Output.Length == 0)
             {
                 return null;
             }

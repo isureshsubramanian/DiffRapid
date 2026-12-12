@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1296%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1302%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -50,9 +50,21 @@ agents can call.
   Ollama, LM Studio); secrets are masked and nothing changes until you accept it.
 - **Agent-ready.** A read-only MCP server gives Claude Code, Copilot and other agents structured diffs.
 
+## What's new in 1.2.0
+
+- **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
+- **Menu:** the DiffRapid commands in the Tools menu are now grouped under one **Tools > DiffRapid** submenu. Shortcuts you assigned to them keep working.
+- **About:** **Tools > DiffRapid > About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
+- **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
+- **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
+- **Git in other languages:** a file that does not exist at a revision is recognised when Git is set to a language
+  other than English.
+- **AI:** the "too many requests" message now says the API account may have no credit, and that API billing is
+  separate from a ChatGPT or other chat subscription.
+
 ## What's new in 1.1.0
 
-- **Change Map.** *Tools > DiffRapid: Change Map...* shows which projects, packages and public APIs changed between two
+- **Change Map.** *Tools > DiffRapid > Change Map...* shows which projects, packages and public APIs changed between two
   Git revisions, or since your last commit (`diffrapid map` on the command line).
 - **PDF compare.** PDFs open as text, page by page (`=== Page 2 ===`), in Visual Studio, the command line and MCP.
 - **Archives and Git revisions as folder sides.** Compare a `.zip`, `.nupkg`, `.vsix`, `.jar` or `.war` with a folder, or a
@@ -66,8 +78,8 @@ agents can call.
   stretches around them separately (`--align 40:52`).
 - **Review comments and sessions.** Add notes to lines, see them in a **Comments** list and in HTML, Markdown and JSON
   reports (`--comment`), and **Save session** to reopen a comparison with its comments and alignment
-  (*Tools > DiffRapid: Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
-- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid: View Patch...*, the
+  (*Tools > DiffRapid > Open Comparison Session...*). Recipes (`diffrapid run recipe.json`) script several commands.
+- **View Patch.** Look at a patch's before and after without applying it: *Tools > DiffRapid > View Patch...*, the
   Solution Explorer right-click on a `.patch` or `.diff`, or `diffrapid patch-view`.
 - **Smarter merge and noise filtering.** Auto-resolve now combines C# members added or edited by both sides
   (`diffrapid resolve --structural`), repeated renames are grouped as refactorings, and reformat-only changes are
@@ -93,7 +105,7 @@ agents can call.
 
 ### Change Map
 
-**Tools > DiffRapid: Change Map...** answers "what did this change do to the solution?" before you read it line by line.
+**Tools > DiffRapid > Change Map...** answers "what did this change do to the solution?" before you read it line by line.
 It compares `HEAD` with your working tree; type any branch, tag or commit in **From** and **To** to compare those instead.
 
 | | |
@@ -147,7 +159,7 @@ compile. The trade-off: inherited members and values computed by MSBuild are not
 
 - **Apply Patch** previews every file, applies only the files you select, supports reverse and fuzz, and writes atomically.
 - **View Patch** shows a patch's before and after without applying it (one file as a text comparison, several as a folder
-  comparison): *Tools > DiffRapid: View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
+  comparison): *Tools > DiffRapid > View Patch...*, or right-click a `.patch` / `.diff` in Solution Explorer.
 - **Local history** keeps a copy of each saved file (configurable retention). Use *Compare with Local History*
   from the editor or Solution Explorer, or `diffrapid history` on the command line.
 
@@ -182,7 +194,7 @@ Requires Visual Studio 2026 on Windows (x64 or ARM64). Visual Studio 2022 17.14 
 ### First comparison
 
 1. Select two files in Solution Explorer, then right-click and choose **Compare Selected with DiffRapid**.
-2. Or use **Tools > DiffRapid: Compare Files...**, **Compare Folders...** or **Merge Files...**.
+2. Or use **Tools > DiffRapid > Compare Files...**, **Compare Folders...** or **Merge Files...**.
 
 ### Build from source
 
@@ -299,7 +311,7 @@ See [src/DiffRapid.Mcp/README.md](src/DiffRapid.Mcp/README.md) for Claude Code, 
 
 | | |
 |---|---|
-| **Test suite** | 1,309 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
+| **Test suite** | 1,315 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
 | **Continuous integration** | GitHub Actions builds and tests the engine and command line on Windows and Ubuntu, and builds the extension on Windows |
 | **Safety** | Atomic writes for patches and sync, unsafe paths and links rejected, deletes to the Recycle Bin, AI requests tested without a network |
 | **Analyzers** | Nullable reference types and Visual Studio threading analyzers across the solution |

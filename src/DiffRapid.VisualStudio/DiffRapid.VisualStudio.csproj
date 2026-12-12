@@ -56,6 +56,46 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- BuildInfo for the About dialog: the version of the manifest, with the commit count and hash of git as the build number. -->
+  <Target Name="WriteBuildInfo" BeforeTargets="CoreCompile">
+    <XmlPeek XmlInputPath="$(MSBuildProjectDirectory)\source.extension.vsixmanifest" Query="/m:PackageManifest/m:Metadata/m:Identity/@Version" Namespaces="&lt;Namespace Prefix='m' Uri='http://schemas.microsoft.com/developer/vsx-schema/2011' /&gt;">
+      <Output TaskParameter="Result" PropertyName="BuildInfoVersion" />
+    </XmlPeek>
+    <Exec Command="git rev-list --count HEAD 2&gt;nul" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="BuildInfoCount" />
+    </Exec>
+    <Exec Command="git rev-parse --short=7 HEAD 2&gt;nul" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="BuildInfoCommit" />
+    </Exec>
+    <Exec Command="git status --porcelain 2&gt;nul" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="BuildInfoStatus" />
+    </Exec>
+    <PropertyGroup>
+      <BuildInfoCount Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BuildInfoCount)', '^[0-9]+$'))">0</BuildInfoCount>
+      <BuildInfoCommit Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BuildInfoCommit)', '^[0-9a-f]{7}$'))">unknown</BuildInfoCommit>
+      <BuildInfoModified>false</BuildInfoModified>
+      <BuildInfoModified Condition="'$(BuildInfoStatus)' != ''">true</BuildInfoModified>
+      <BuildInfoDate>$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))</BuildInfoDate>
+      <BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</BuildInfoFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <BuildInfoLine Include="// &lt;auto-generated /&gt;" />
+      <BuildInfoLine Include="namespace DiffRapid.VisualStudio%3B" />
+      <BuildInfoLine Include="internal static class BuildInfo" />
+      <BuildInfoLine Include="{" />
+      <BuildInfoLine Include='public const string Version = "$(BuildInfoVersion)"%3B' />
+      <BuildInfoLine Include='public const string Count = "$(BuildInfoCount)"%3B' />
+      <BuildInfoLine Include='public const string Commit = "$(BuildInfoCommit)"%3B' />
+      <BuildInfoLine Include='public const string Date = "$(BuildInfoDate)"%3B' />
+      <BuildInfoLine Include="public const bool Modified = $(BuildInfoModified)%3B" />
+      <BuildInfoLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(BuildInfoFile)" Lines="@(BuildInfoLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="CopyLicenseForVsix" BeforeTargets="BeforeBuild">
     <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\LICENSE" DestinationFiles="$(BaseIntermediateOutputPath)LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>

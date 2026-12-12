@@ -136,6 +136,26 @@ public sealed class ChangeMapTests : IDisposable
     }
 
     [Fact]
+    public async Task ListsEveryChangedFileAndTheOnesOutsideAnyProject()
+    {
+        await CreateRepository();
+        var builder = new ChangeMapBuilder();
+        var repository = GitRepository.Find(_root)!;
+        Write("Core/New.cs", "namespace Demo; public class New { }");
+        Write("README.md", "# Demo");
+        File.Delete(Path.Combine(_root, "Core", "IStore.cs"));
+
+        var map = await builder.BuildAsync(repository, "HEAD");
+
+        Assert.Equal(3, map.ChangedFiles);
+        Assert.Equal(
+            ["Removed Core/IStore.cs", "Added Core/New.cs", "Added README.md"],
+            map.Files.Select(file => $"{file.Status} {file.Path}").OrderBy(text => text.Substring(text.IndexOf(' ') + 1), StringComparer.Ordinal));
+        Assert.Null(map.Files.Single(file => file.Path == "README.md").Project);
+        Assert.All(map.Files.Where(file => file.Path.StartsWith("Core/")), file => Assert.EndsWith("Core.csproj", file.Project));
+    }
+
+    [Fact]
     public async Task CommandExitCodesFollowTheResult()
     {
         await CreateRepository();

@@ -168,6 +168,16 @@ internal static class CompareCommands
         commandService.AddCommand(new OleMenuCommand(
             (_, _) => Run(package, () => ChangeMapAsync(package)),
             new CommandID(PackageIds.CommandSet, PackageIds.ChangeMap)));
+
+        commandService.AddCommand(new OleMenuCommand(
+            (_, _) => Run(package, () => AboutAsync(package)),
+            new CommandID(PackageIds.CommandSet, PackageIds.About)));
+    }
+
+    private static async Task AboutAsync(DiffRapidPackage package)
+    {
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        new AboutDialog().ShowModal();
     }
 
     /// <summary>

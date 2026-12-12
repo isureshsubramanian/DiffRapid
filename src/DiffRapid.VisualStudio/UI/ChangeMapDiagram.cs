@@ -293,7 +293,9 @@ internal sealed class ChangeMapDiagram : ScrollViewer
         var breaking = project?.BreakingChanges ?? 0;
         var (word, brush) = ChangeMapStyle.Describe(box.Status);
         var pill = breaking > 0 ? ChangeMapStyle.Pill($"! {breaking:N0} breaking", DiffTheme.RemovedBrush) : ChangeMapStyle.Pill(word, brush);
-        var detail = project is null
+        var detail = box.Id == ChangeMapGraph.OtherId
+            ? $"{Plural(map.Files.Count(file => file.Project is null), "file")} · in no project"
+            : project is null
             ? PackageSummary(map, box.Title)
             : project.ChangedFiles == 0 && project.ApiChanges.Count == 0
                 ? box.Status == ChangeStatus.Unchanged ? "No changes" : "References or packages changed"
@@ -331,7 +333,8 @@ internal sealed class ChangeMapDiagram : ScrollViewer
         _cards[box.Id] = card;
 
         var button = ChangeMapStyle.BareButton(card, $"{box.Title}, {(box.IsPackage ? "package" : "project")}, {word}, {detail}", () => Picked?.Invoke(box.Id));
-        button.ToolTip = (box.IsPackage ? box.Title : box.Id) + "\nDrag to move (or Ctrl+arrow keys).";
+        button.ToolTip = (box.Id == ChangeMapGraph.OtherId ? "Changed files that belong to no project, such as the README" : box.IsPackage ? box.Title : box.Id)
+            + "\nDrag to move (or Ctrl+arrow keys).";
         return button;
     }
 
