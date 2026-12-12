@@ -46,6 +46,7 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
     private readonly ListView _list = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _message = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), FontSize = 14 };
     private readonly StackPanel _details = new() { Margin = new Thickness(16) };
+    private bool _noChanges;
     private readonly TextBlock _status = ChangeMapStyle.Muted(string.Empty);
     private readonly TextBlock _hint = ChangeMapStyle.Muted("Read from source without building, so inherited members may be missed.");
     private readonly TextBlock _zoom = ChangeMapStyle.Muted("100%");
@@ -293,8 +294,7 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
         _showingList = list;
         StyleTab(_diagramTab, "Diagram", !list);
         StyleTab(_listTab, "List", list);
-        _diagram.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
-        _list.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+        ApplyBodyVisibility();
         if (_zoomTools is not null)
         {
             _zoomTools.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
@@ -393,6 +393,13 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
         _hint.ToolTip = map.Notes.Count == 0 ? null : string.Join("\n", map.Notes.Take(30));
     }
 
+    // With nothing changed the cards and arrows would only sit behind the message, so draw the message alone.
+    private void ApplyBodyVisibility()
+    {
+        _diagram.Visibility = _showingList || _noChanges ? Visibility.Collapsed : Visibility.Visible;
+        _list.Visibility = _showingList && !_noChanges ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void ShowMessage(string? text)
     {
         _message.Text = text ?? string.Empty;
@@ -420,11 +427,13 @@ internal sealed class ChangeMapControl : DockPanel, IComparisonView
         if (_map is not null)
         {
             ShowMessage(_map.Projects.Count == 0 ? "No .NET projects were found in this repository."
-                : _map.ChangedFiles == 0 ? "No differences between these two."
+                : _map.ChangedFiles == 0 ? "No differences between these two.\n\nTry an older revision in From, for example main or HEAD~5."
                 : _onlyNear && graph.Boxes.Count == 0 ? "None of the changed files belongs to a project."
                 : null);
         }
 
+        _noChanges = _map is not null && _map.Projects.Count > 0 && _map.ChangedFiles == 0;
+        ApplyBodyVisibility();
         _zoom.ToolTip = graph.Hidden > 0 && !_onlyNear ? $"{Plural(graph.Hidden, "box")} not drawn; the list has every project." : null;
         RenderDetails();
     }
