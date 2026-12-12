@@ -12,6 +12,7 @@ folders quickly: a 10 MB file pair in under half a second, 200,000 files in abou
 ## What's new in 1.1.1
 
 - **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
+- **Menu:** the DiffRapid commands in the Tools menu are now grouped under one **Tools > DiffRapid** submenu. Shortcuts you assigned to them keep working.
 - **About:** **Tools > DiffRapid > About...** shows the version and build number, with a button that copies them for a bug report.
 - **Fixes:** re-applying a case-only rename patch, `diff -o` on the command line, Git set to a language other than
   English, and a clearer message when an AI service reports no credit.

@@ -53,6 +53,7 @@ agents can call.
 ## What's new in 1.1.1
 
 - **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
+- **Menu:** the DiffRapid commands in the Tools menu are now grouped under one **Tools > DiffRapid** submenu. Shortcuts you assigned to them keep working.
 - **About:** **Tools > DiffRapid > About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
 - **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
 - **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
