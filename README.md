@@ -10,7 +10,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![.NET](https://img.shields.io/badge/.NET-10%20%7C%20Standard%202.0-512BD4)
 ![Visual Studio](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)
-![Tests](https://img.shields.io/badge/tests-1301%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1302%20passing-brightgreen)
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.DiffRapid)**
 
@@ -52,7 +52,7 @@ agents can call.
 
 ## What's new in 1.1.1
 
-- **Change Map:** the **Files changed** card opens a list of every changed file (click one to open the comparison), each project lists its own files, and files outside any project, such as the README, get an **Other files** card.
+- **Change Map:** click any summary card (projects, files, breaking changes, packages, other changes) to filter the diagram to what it counts and list the details, such as every changed file with its comparison; click it again to clear. Files outside any project, such as the README, are counted in **Other changes**.
 - **About:** **Tools > DiffRapid > About...** shows the version and build number (also linked from the Change Map), with a button that copies them for a bug report.
 - **Patches:** applying a case-only rename patch a second time on Windows now says it is already applied.
 - **Command line:** `diff -o <file>` writes the unified diff to the file (it was ignored without `--report`).
@@ -310,7 +310,7 @@ See [src/DiffRapid.Mcp/README.md](src/DiffRapid.Mcp/README.md) for Claude Code, 
 
 | | |
 |---|---|
-| **Test suite** | 1,314 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
+| **Test suite** | 1,315 tests (xUnit v3 on Microsoft.Testing.Platform) covering diff algorithms, merge, folders, sync, patches, tables, images, hex, structure, semantics, API surfaces, change maps, reports, history, AI and MCP |
 | **Continuous integration** | GitHub Actions builds and tests the engine and command line on Windows and Ubuntu, and builds the extension on Windows |
 | **Safety** | Atomic writes for patches and sync, unsafe paths and links rejected, deletes to the Recycle Bin, AI requests tested without a network |
 | **Analyzers** | Nullable reference types and Visual Studio threading analyzers across the solution |

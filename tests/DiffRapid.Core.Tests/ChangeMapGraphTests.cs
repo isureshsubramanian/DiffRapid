@@ -44,10 +44,35 @@ public class ChangeMapGraphTests
 
         var other = ChangeMapGraph.Arrange(map, onlyNearChanges: true).Boxes.Single(box => box.Id == ChangeMapGraph.OtherId);
 
-        Assert.Equal("Other files", other.Title);
+        Assert.Equal("Other changes", other.Title);
         Assert.Equal(0, other.Row);
         Assert.Equal(1, ChangeMapGraph.Arrange(map).Boxes.Single(box => box.Title == "App").Row);
         Assert.DoesNotContain(ChangeMapGraph.Arrange(Map(new[] { Project("App") }, new ProjectLink[0])).Boxes, box => box.Id == ChangeMapGraph.OtherId);
+    }
+
+    [Fact]
+    public void Only_the_wanted_boxes_are_placed()
+    {
+        var map = Map(
+            new[] { Project("App", ChangeStatus.Changed), Project("Core", ChangeStatus.Changed), Project("Data") },
+            new[] { Link("App", "Core"), Link("App", "Data") },
+            new PackageChange("Core", "Serilog", ChangeStatus.Added, null, "4.0")) with
+        {
+            Files = new[] { new ChangedFile("README.md", ChangeStatus.Changed, null) },
+        };
+
+        Assert.Equal(
+            new[] { "App", "Core" },
+            ChangeMapGraph.Arrange(map, onlyIds: new[] { "App", "Core" }).Boxes.Select(box => box.Title).ToArray());
+        Assert.Equal(
+            new[] { "Other changes" },
+            ChangeMapGraph.Arrange(map, onlyIds: new[] { ChangeMapGraph.OtherId }).Boxes.Select(box => box.Title).ToArray());
+        Assert.Equal(
+            new[] { "Core", "Serilog" },
+            ChangeMapGraph.Arrange(map, onlyIds: new[] { "Core", ChangeMapGraph.PackageId("serilog") }).Boxes.Select(box => box.Title).ToArray());
+        Assert.Equal(
+            new[] { "Other changes", "App", "Core", "Data", "Serilog" }.OrderBy(title => title),
+            ChangeMapGraph.Arrange(map).Boxes.Select(box => box.Title).OrderBy(title => title));
     }
 
     [Fact]
