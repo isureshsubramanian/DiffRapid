@@ -258,7 +258,7 @@ public sealed class ChatClient : IDisposable
             HttpStatusCode.Unauthorized => "AI endpoint rejected authentication (401). Check the configured API key.",
             HttpStatusCode.Forbidden => "AI endpoint denied access (403). Check the key's permissions.",
             HttpStatusCode.NotFound => "AI endpoint or deployment was not found (404). Check the URL, deployment, and API version.",
-            (HttpStatusCode)429 => "AI endpoint rate limit or quota exceeded (429). Wait before retrying and check the quota.",
+            (HttpStatusCode)429 => "AI endpoint rate limit or quota exceeded (429). Wait and try again. If it keeps happening, the API account may have no credit left (insufficient quota): API billing is separate from a ChatGPT or other chat subscription, so check the quota and billing with the AI provider.",
             _ => $"AI endpoint returned HTTP {(int)statusCode}. Check the endpoint configuration or try again later.",
         };
         throw new AiException(message, statusCode);

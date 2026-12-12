@@ -199,6 +199,21 @@ public sealed class FolderPatchApplierTests : IDisposable
     }
 
     [Fact]
+    public void CaseOnlyRenameIsAlreadyAppliedAfterApply()
+    {
+        File.WriteAllText(At("Foo.txt"), "one\ntwo\nthree\n");
+        var patch = Parse("diff --git a/Foo.txt b/foo.txt\nsimilarity index 80%\nrename from Foo.txt\nrename to foo.txt\n" +
+            "--- a/Foo.txt\n+++ b/foo.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n");
+        FolderPatchApplier.Apply(FolderPatchApplier.Plan(patch, _root));
+
+        // On a case-insensitive file system the old name still finds the file; it must not count as a file in the way.
+        var again = Assert.Single(FolderPatchApplier.Plan(patch, _root).Files);
+        Assert.Equal(FilePatchStatus.AlreadyApplied, again.Status);
+        Assert.Null(again.Message);
+        Assert.Equal([At("foo.txt")], Directory.GetFiles(_root));
+    }
+
+    [Fact]
     public void FolderCaseRenameAppliesOnEveryFileSystem()
     {
         Directory.CreateDirectory(At("Docs"));

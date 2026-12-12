@@ -274,8 +274,9 @@ public static class FolderPatchApplier
     private static FilePatchPlan PlanContent(FilePatch patch, string display, string? source, string? target, FilePatchAction action, PatchApplyOptions options, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // A rename whose old file is gone and whose new file already holds the result has been applied.
-        if (action == FilePatchAction.Rename && !File.Exists(source) && File.Exists(target))
+        // A rename whose old file is gone and whose new file already holds the result has been applied. On a
+        // case-insensitive file system a case-only rename leaves the old name finding the renamed file, so that counts as gone too.
+        if (action == FilePatchAction.Rename && File.Exists(target) && (!File.Exists(source) || IsRenamedAlias(source!, target!)))
         {
             var atTarget = PlanContent(patch, display, target, target, FilePatchAction.Modify, options, cancellationToken);
             var applied = atTarget.Status == FilePatchStatus.AlreadyApplied || (patch.Hunks.Count == 0 && atTarget.Status == FilePatchStatus.Ready);
@@ -356,6 +357,18 @@ public static class FolderPatchApplier
         }
 
         return !IsCaseOnly(source, target) || !SameEntry(source, target);
+    }
+
+    // Whether the path finds a file only because the file system ignores case: no entry is spelled exactly like it.
+    private static bool IsRenamedAlias(string source, string target) =>
+        IsCaseOnly(source, target) && !SpelledExactly(source);
+
+    private static bool SpelledExactly(string path)
+    {
+        var parent = Path.GetDirectoryName(path);
+        var name = Path.GetFileName(path);
+        return parent is not null && Directory.Exists(parent)
+            && Directory.EnumerateFileSystemEntries(parent).Any(entry => string.Equals(Path.GetFileName(entry), name, StringComparison.Ordinal));
     }
 
     private static bool IsCaseOnly(string source, string target) =>
