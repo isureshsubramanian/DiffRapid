@@ -365,6 +365,11 @@ The engine has no UI dependencies, so the extension, command line and MCP server
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: DiffRapid is a clean-room
 implementation, and contributions must not copy, port or translate source code from copyleft projects.
 
+## From the maker of Agni
+
+[Agni](https://github.com/isureshsubramanian/Agni) is a programming language for .NET that catches bugs your tests can
+miss. It is new, and feedback is welcome.
+
 ## License
 
 DiffRapid is licensed under the [Apache License 2.0](LICENSE). Third-party components and their licenses are listed in
